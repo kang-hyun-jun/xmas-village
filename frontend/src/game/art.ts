@@ -577,6 +577,30 @@ makers.cabin = () => {
     lights: [{ x: 29, y: 69, r: 44, color: '#ffcf70' }, { x: 99, y: 69, r: 44, color: '#ffcf70' }, { x: 64, y: 96, r: 40, color: '#ffcf70' }],
   };
 };
+/** "대화의 집": the log cabin with a green roof and a heart over the door (1:1 talks). */
+makers.talkHouse = () => {
+  const frames: HTMLCanvasElement[] = [];
+  const heart = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
+  for (let f = 0; f < 2; f++) {
+    const p = new Pix(128, 104);
+    for (let y = 40; y < 102; y += 5) { p.rect(6, y, 116, 5, C.wood); p.hline(6, y, 116, C.woodL); p.hline(6, y + 4, 116, C.woodD); }
+    for (let y = 0; y < 44; y++) { const half = 20 + y * 1.25; p.hline(Math.round(64 - half), y + 2, Math.round(half * 2), y % 4 === 3 ? C.greenD : C.green); }
+    for (let y = 0; y < 44; y++) { const half = 20 + y * 1.25; p.set(Math.round(64 - half), y + 2, C.snowS); p.set(Math.round(64 + half) - 1, y + 2, C.snowS); }
+    for (let x = 6; x < 122; x++) { p.set(x, 2, null); }
+    p.rect(44, 0, 40, 8, C.snow); p.hline(44, 0, 40, C.snowS);
+    for (let x = 0; x < 128; x++) if (p.get(x, 45)) { p.set(x, 45, C.snow); p.set(x, 46, C.snow); }
+    glowWindow(p, 18, 60, 22, 18); glowWindow(p, 88, 60, 22, 18);
+    door(p, 54, 70, 20, 32, '#8a3a5a');
+    // pulsing heart sign over the door
+    heart.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'X') p.set(61 + x, 58 + y, f ? '#ff6b8a' : '#ff9ab0'); }));
+    for (let x = 10; x < 120; x += 4) p.set(x, 48 + ((x / 4) % 2), ['#ff9ab0', '#ffd866', '#ff5a7a', '#ffffff'][(x / 4 + f) % 4]);
+    frames.push(one(p));
+  }
+  return {
+    w: 128, h: 104, frames, fps: 2, solid: [6, 40, 116, 62],
+    lights: [{ x: 29, y: 69, r: 44, color: '#ffcf70' }, { x: 99, y: 69, r: 44, color: '#ffcf70' }, { x: 64, y: 96, r: 46, color: '#ff9ab0' }],
+  };
+};
 makers.cafeHouse = () => {
   const p = new Pix(160, 108);
   // brick wall

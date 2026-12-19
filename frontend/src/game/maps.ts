@@ -3,7 +3,7 @@ import { T } from './art';
 
 export interface PropInst { kind: string; x: number; y: number; id?: string }
 export interface Portal { x: number; y: number; w: number; h: number; to: MapId; tx: number; ty: number; dir: Dir }
-export type InteractKind = 'sit' | 'table' | 'tree' | 'dj' | 'coffee' | 'fire' | 'rink' | 'sign';
+export type InteractKind = 'sit' | 'table' | 'tree' | 'dj' | 'coffee' | 'fire' | 'rink' | 'sign' | 'house';
 export interface Seat { x: number; y: number; dir: Dir }
 export interface Interact {
   x: number; y: number; r: number; kind: InteractKind; label: string;
@@ -116,6 +116,8 @@ function lodge(): MapDef {
 
 // ---------------- Town (outdoor hub with the giant tree plaza) ----------------
 const TOWN_TREE = { x: 384, y: 330 }; // plaza centre (px)
+/** door of the talk house in town (px): arrows point here */
+export const TALK_HOUSE = { x: 104, y: 298 };
 function town(): MapDef {
   const m = blank('town', '눈 덮인 마을', 48, 38, 'snow');
   m.outdoor = true; m.darkness = 0.38; m.tint = '#4a3a7a'; m.music = 'outdoor';
@@ -139,6 +141,11 @@ function town(): MapDef {
   m.labels.push({ x: 112, y: 4, text: '🎧 음악 감상 공간' });
   m.labels.push({ x: 384, y: 4, text: '🔥 벽난로 오두막' });
   m.labels.push({ x: 648, y: 38, text: '☕ 카페' });
+  // "대화의 집" (left): E in front opens the player list, or enters our private house once matched
+  paint(m, 6, 19, 8, 2, 'path');
+  P(m, 'talkHouse', TALK_HOUSE.x - 64, TALK_HOUSE.y - 102);
+  m.interacts.push({ x: TALK_HOUSE.x, y: TALK_HOUSE.y + 14, r: 30, kind: 'house', label: '대화의 집 · 프로필 보고 대화 신청하기' });
+  m.labels.push({ x: TALK_HOUSE.x, y: TALK_HOUSE.y - 116, text: '💌 대화의 집' });
   // giant tree + gifts
   P(m, 'bigTree', TOWN_TREE.x - 60, 206, 'bigTree');
   P(m, 'gifts', 328, 346); P(m, 'gifts', 414, 348); P(m, 'gifts', 368, 370);
@@ -166,11 +173,11 @@ function town(): MapDef {
   P(m, 'hollyBush', 690, 272); P(m, 'hollyBush', 200, 360);
   P(m, 'bareTree', 110, 430); P(m, 'bareTree', 630, 430);
   P(m, 'rocks', 236, 430); P(m, 'stump', 520, 440); P(m, 'rocks', 690, 340);
-  P(m, 'snowMound', 520, 250); P(m, 'snowMoundS', 180, 476); P(m, 'snowPile', 40, 180);
+  P(m, 'snowMound', 520, 250); P(m, 'snowMoundS', 180, 476);
   P(m, 'steppingStones', 616, 330);
   // lamps along the top road
   for (const x of [20, 236, 514, 740]) P(m, 'lamp', x, 164);
-  for (const [x, y] of [[200, 176], [536, 176], [30, 190], [700, 190]] as [number, number][]) P(m, 'bush', x, y);
+  for (const [x, y] of [[200, 176], [536, 176], [700, 190]] as [number, number][]) P(m, 'bush', x, y);
   // trees around the edges
   const trees: [number, number][] = [
     [200, 4], [270, 40], [470, 4], [524, 40], [736, 0],
@@ -178,7 +185,7 @@ function town(): MapDef {
     [40, 500], [110, 520], [190, 500], [260, 520], [480, 520], [556, 500], [630, 520], [700, 500],
   ];
   for (const [x, y] of trees) P(m, 'pine', x, y);
-  for (const [x, y] of [[210, 450], [536, 450], [60, 300], [690, 330]] as [number, number][]) P(m, 'pineSmall', x, y);
+  for (const [x, y] of [[210, 450], [536, 450], [14, 336], [690, 330]] as [number, number][]) P(m, 'pineSmall', x, y);
   return m;
 }
 
@@ -322,7 +329,29 @@ function dj(): MapDef {
   return m;
 }
 
-export const MAPS: Record<MapId, MapDef> = { lodge: lodge(), town: town(), cafe: cafe(), dj: dj(), rink: rink() };
+// ---------------- Talk house (private room for two matched players) ----------------
+function house(): MapDef {
+  const m = blank('house', '대화의 집', 14, 10, 'wood');
+  room(m, 'brick', 'walltop', 'wood', 6);
+  m.music = 'lodge'; m.darkness = 0.1; m.tint = '#3a2010';
+  m.spawn = { x: 112, y: 132 };
+  for (let x = 6; x < 210; x += 42) P(m, 'garland', x, 36);
+  P(m, 'window', 22, 10); P(m, 'window', 164, 10);
+  P(m, 'fireplace', 88, 16);
+  P(m, 'xmasTree', 176, 30);
+  P(m, 'rug', 76, 92);
+  P(m, 'sofa', 30, 96);
+  P(m, 'armchair', 150, 98);
+  P(m, 'lampStand', 14, 104);
+  P(m, 'plant', 192, 118);
+  m.portals.push({ x: 96, y: 150, w: 32, h: 10, to: 'town', tx: TALK_HOUSE.x, ty: TALK_HOUSE.y + 22, dir: 'down' });
+  m.interacts.push({ x: 112, y: 70, r: 26, kind: 'fire', label: '불 쬐기' });
+  m.interacts.push(seat(42, 114), seat(60, 114), seat(161, 116));
+  m.labels.push({ x: 112, y: 8, text: '💌 대화의 집 · 둘만의 공간' });
+  return m;
+}
+
+export const MAPS: Record<MapId, MapDef> = { lodge: lodge(), town: town(), cafe: cafe(), dj: dj(), rink: rink(), house: house() };
 export const tileSolid = (m: MapDef, tx: number, ty: number) =>
   tx < 0 || ty < 0 || tx >= m.w || ty >= m.h ? true : m.solid[ty][tx];
 export const mapPx = (m: MapDef) => ({ w: m.w * T, h: m.h * T });

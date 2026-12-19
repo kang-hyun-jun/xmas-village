@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick } from '../shared/types';
+import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, Profile, TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick } from '../shared/types';
 import { Game, TRICK_INFO, type NetLike } from './game/engine';
 import { SNOW, type SnowHud } from './game/snowplay';
 import { JoinError, Net } from './game/net';
@@ -11,8 +11,9 @@ import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
 import { DjPanel, OrnamentTip, RinkModal, TreePanel } from './ui/Panels';
 import { TableChat } from './ui/TableChat';
+import { HousePanel, PlayersPanel, TalkRequestModal } from './ui/Talk';
 
-type Panel = 'tree' | 'rink' | null;
+type Panel = 'tree' | 'rink' | 'players' | null;
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -21,6 +22,22 @@ export default function App() {
   const mapRef = useRef<MapDef | null>(null);
   const treeRef = useRef<Ornament[]>([]);
   const tableRef = useRef<number | null>(null);
+  // profiles & 1:1 talk
+  const myTagsRef = useRef<string[]>([]);
+  const partnerRef = useRef<Profile | null>(null);
+  const [players, setPlayers] = useState<Profile[]>([]);
+  const [playersLoading, setPlayersLoading] = useState(false);
+  const [partner, setPartnerState] = useState<Profile | null>(null);
+  const [pendingTo, setPendingTo] = useState<string | null>(null);
+  const [incoming, setIncoming] = useState<{ requestId: number; from: Profile; expiresAt: number } | null>(null);
+  const [houseTopic, setHouseTopic] = useState<{ tag: string; text: string; by: string } | null>(null);
+  const setPartner = (p: Profile | null) => {
+    partnerRef.current = p;
+    setPartnerState(p);
+    setHouseTopic(null);
+    const g = gameRef.current;
+    if (g) g.guideToHouse = !!p && g.map?.id !== 'house';
+  };
 
   const [phase, setPhase] = useState<'join' | 'play'>('join');
   const [connecting, setConnecting] = useState(false);
@@ -72,6 +89,7 @@ export default function App() {
       onMapChange: (m) => {
         mapRef.current = m;
         setMap(m);
+        if (gameRef.current) gameRef.current.guideToHouse = !!partnerRef.current && m.id !== 'house';
         setChat([]);
         setPanel(null);
         if (m.id !== 'dj') setChannel(0);
@@ -80,6 +98,8 @@ export default function App() {
       onSnow: setSnow,
       onInteract: (k) => {
         if (k === 'tree') setPanel('tree');
+        // once a talk was accepted, the door leads straight into our house
+        else if (k === 'house') { if (partnerRef.current) enterHouse(); else openPlayers(); }
         else if (k === 'rink') setPanel('rink');
         else showToast('🎧 오른쪽 패널에서 채널을 골라 보세요');
       },
@@ -128,11 +148,14 @@ export default function App() {
       return;
     }
     gameRef.current = game;
+    game.myTags = myTagsRef.current;
+    game.guideToHouse = !!partnerRef.current;
     if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = game;
     setPhase('play');
   }, [showToast]);
 
-  const join = async (name: string, color: CharColor, acc: Accessory) => {
+  const join = async (name: string, color: CharColor, acc: Accessory, tags: string[] = [], bio = '') => {
+    myTagsRef.current = tags;
     audio.init();
     setConnecting(true);
     // props are cut from the sprite sheet, so it must be loaded before the map is built
@@ -196,13 +219,30 @@ export default function App() {
       },
       online: setOnline,
       error: showToast,
+      talkRequest: (r) => setIncoming(r),
+      talkDeclined: (name) => {
+        setPendingTo(null);
+        showToast(`🙏 ${name}님이 지금은 대화가 어렵대요`);
+      },
+      talkMatched: (m) => {
+        setPendingTo(null);
+        setIncoming(null);
+        setPartner(m.partner);
+        setPanel((p) => (p === 'players' ? null : p));
+        showToast(`💌 ${m.partner.name}님과 대화하기로 했어요! 화살표를 따라 대화의 집으로 가요`);
+      },
+      talkEnded: (name) => {
+        setPartner(null);
+        showToast(`👋 ${name || '상대'}님과의 대화가 끝났어요`);
+      },
+      houseTopic: (t) => setHouseTopic(t),
     });
     netRef.current = net;
     const nickname = name || `손님${Math.floor(100 + Math.random() * 900)}`;
     // the free backend can take up to a minute to wake up
     const slow = setTimeout(() => setJoinError('서버를 깨우는 중이에요… 최대 1분 정도 걸려요'), 4000);
     try {
-      await net.join(nickname, color, acc);
+      await net.join(nickname, color, acc, tags, bio);
       setJoinError(null);
     } catch (err) {
       net.close();
@@ -279,6 +319,36 @@ export default function App() {
   const chooseMode = async (mode: TableMode) => {
     const r = await netRef.current?.chooseMode(mode);
     if (r && !r.ok) showToast(r.error ?? '고르지 못했어요');
+  };
+  const openPlayers = async () => {
+    setPanel('players');
+    const n = netRef.current;
+    if (!n) return;
+    setPlayersLoading(true);
+    const r = await n.players();
+    setPlayersLoading(false);
+    if (r) setPlayers(r.players);
+  };
+  const requestTalk = async (p: Profile) => {
+    const n = netRef.current;
+    if (!n) return showToast('오프라인에서는 대화를 신청할 수 없어요');
+    setPendingTo(p.id);
+    const r = await n.talkRequest(p.id);
+    if (!r.ok) { setPendingTo(null); return showToast(r.error ?? '신청하지 못했어요'); }
+    showToast(`💌 ${p.name}님에게 대화를 신청했어요`);
+    // the server drops unanswered requests after 30s
+    window.setTimeout(() => setPendingTo((cur) => (cur === p.id ? null : cur)), 31_000);
+  };
+  const answerTalk = async (accept: boolean) => {
+    const req = incoming;
+    setIncoming(null);
+    if (!req) return;
+    const r = await netRef.current?.talkRespond(req.requestId, accept);
+    if (r && !r.ok) showToast(r.error ?? '답하지 못했어요');
+  };
+  const enterHouse = () => {
+    setPanel(null);
+    gameRef.current?.enterHouse();
   };
   const vote = (c: 0 | 1) => {
     setMyVote(c);
@@ -396,6 +466,14 @@ export default function App() {
           {hover && !panel && <OrnamentTip info={hover} />}
           {panel === 'tree' && <TreePanel tree={tree} onClose={() => setPanel(null)} onSubmit={addOrnament} />}
           {panel === 'rink' && <RinkModal onClose={() => setPanel(null)} />}
+          {panel === 'players' && (
+            <PlayersPanel players={players} myTags={myTagsRef.current} partner={partner} pendingTo={pendingTo} loading={playersLoading}
+              onRequest={requestTalk} onRefresh={openPlayers} onEnterHouse={enterHouse} onClose={() => setPanel(null)} />
+          )}
+          {map.id === 'house' && (
+            <HousePanel partner={partner} myTags={myTagsRef.current} topic={houseTopic} onTopic={(t) => netRef.current?.houseTopic(t)} />
+          )}
+          {incoming && <TalkRequestModal from={incoming.from} expiresAt={incoming.expiresAt} myTags={myTagsRef.current} onAnswer={answerTalk} />}
         </>
       )}
     </>

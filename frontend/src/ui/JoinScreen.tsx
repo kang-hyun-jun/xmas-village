@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Accessory, CharColor } from '../../shared/types';
+import { TAG_GROUPS, TAGS_MAX, TAGS_MIN, type Accessory, type CharColor } from '../../shared/types';
 import { birdSprite, CHARACTERS, loadChars } from '../game/characters';
 import { pingServer } from '../game/net';
 
@@ -24,7 +24,7 @@ export function BirdPreview({ color, acc, size = 96, dir = 'down' as const }: { 
   return <canvas ref={ref} width={size} height={size} className="pixel" />;
 }
 
-export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: string, color: CharColor, acc: Accessory) => void; connecting: boolean; error?: string | null }) {
+export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: string, color: CharColor, acc: Accessory, tags: string[], bio: string) => void; connecting: boolean; error?: string | null }) {
   // wake the backend while the player is choosing a look
   useEffect(() => pingServer(), []);
   const [name, setName] = useState(() => (localStorage.getItem('name') ?? '').slice(0, 8));
@@ -33,12 +33,23 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
     return CHARACTERS.some((c) => c.color === saved) ? saved : CHARACTERS[0].color;
   });
   const acc = CHARACTERS.find((c) => c.color === color)!.acc;
+  const [bio, setBio] = useState(() => (localStorage.getItem('bio') ?? '').slice(0, 40));
+  const [tags, setTags] = useState<string[]>(() => {
+    const all = TAG_GROUPS.flatMap((g) => g.tags);
+    try { return (JSON.parse(localStorage.getItem('tags') ?? '[]') as string[]).filter((t) => all.includes(t)).slice(0, TAGS_MAX); } catch { return []; }
+  });
+  const toggleTag = (t: string) =>
+    setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : cur.length >= TAGS_MAX ? cur : [...cur, t]));
+  const tagsOk = tags.length >= TAGS_MIN;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!tagsOk) return;
     localStorage.setItem('name', name);
     localStorage.setItem('color', color);
     localStorage.setItem('acc', acc);
-    onJoin(name.trim(), color, acc);
+    localStorage.setItem('bio', bio);
+    localStorage.setItem('tags', JSON.stringify(tags));
+    onJoin(name.trim(), color, acc, tags, bio.trim());
   };
   return (
     <div className="join-bg">
@@ -70,8 +81,25 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
             </div>
           </div>
         </div>
+        <div className="join-profile">
+          <label>한 줄 소개 <span className="muted small">(선택)</span></label>
+          <input value={bio} onChange={(e) => setBio(e.target.value)} maxLength={40} placeholder="예) 붕어빵은 팥파, 겨울엔 귤 한 박스" />
+          <label>나를 표현하는 태그 <span className={tagsOk ? 'muted small' : 'small tag-need'}>{tags.length}/{TAGS_MAX} · {TAGS_MIN}개 이상 골라 주세요</span></label>
+          <div className="tag-groups">
+            {TAG_GROUPS.map((g) => (
+              <div key={g.name} className="tag-group">
+                <span className="tag-group-name">{g.name}</span>
+                {g.tags.map((t) => (
+                  <button type="button" key={t} className={tags.includes(t) ? 'tag-pick on' : 'tag-pick'} onClick={() => toggleTag(t)}
+                    disabled={!tags.includes(t) && tags.length >= TAGS_MAX}>#{t}</button>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="muted small">태그가 비슷한 사람은 이름이 초록색으로 보이고, 대화의 집에서 서로 대화를 신청할 수 있어요.</div>
+        </div>
         {error && <div className="join-error">{error}</div>}
-        <button className="btn primary big" disabled={connecting}>{connecting ? '연결 중…' : '입장하기'}</button>
+        <button className="btn primary big" disabled={connecting || !tagsOk}>{connecting ? '연결 중…' : tagsOk ? '입장하기' : `태그를 ${TAGS_MIN - tags.length}개 더 골라 주세요`}</button>
         <div className="keys muted">이동 WASD·방향키 · 달리기 Shift · 상호작용 E · 채팅 Enter · 감정표현 1~6</div>
       </form>
     </div>

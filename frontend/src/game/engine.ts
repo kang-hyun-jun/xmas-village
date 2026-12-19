@@ -1,9 +1,9 @@
 import type { Dir, Emote, MapId, Ornament, PlayerState, SeatInfo, TablesState, Trick } from '../../shared/types';
-import { EMOTES } from '../../shared/types';
+import { CLOSE_COLORS, EMOTES, closeness } from '../../shared/types';
 import { prop, tileSprite, T, type Light, type PropDef } from './art';
 import { SnowPlay, type SnowHud } from './snowplay';
 import { birdSprite, emoteSprite, hasSkateArt, ornamentSprite, skateSprite, trickFrame, CHAR_W, CHAR_H, SKATE_ART, SKATE_OFF, type SkatePose } from './characters';
-import { MAPS, sceneImage, tileSolid, type Interact, type MapDef, type PropInst } from './maps';
+import { MAPS, TALK_HOUSE, sceneImage, tileSolid, type Interact, type MapDef, type PropInst } from './maps';
 
 export interface Avatar extends PlayerState {
   tx: number;
@@ -28,7 +28,7 @@ const SKATE = { accel: 300, max: 125, boost: 170, drag: 0.6, coast: 1.1 };
 export interface GameEvents {
   onMapChange(map: MapDef): void;
   onHint(label: string | null): void;
-  onInteract(kind: 'tree' | 'dj' | 'rink'): void;
+  onInteract(kind: 'tree' | 'dj' | 'rink' | 'house'): void;
   onHover(info: { sx: number; sy: number; o: Ornament } | null): void;
   onToast(text: string): void;
   /** player pressed E at a cafe table: ask the server for a seat (preferred index) */
@@ -234,6 +234,15 @@ export class Game {
       return { inst, def, solid: s && s[2] > 0 ? [inst.x + s[0], inst.y + s[1], s[2], s[3]] : undefined };
     });
   }
+  /** Walk into our private talk house (only after a talk request was accepted). */
+  enterHouse() {
+    if (this.map.id !== 'house') this.goto('house', 112, 132, 'up');
+  }
+  /** my profile tags: other players' names turn green the closer their tags are */
+  myTags: string[] = [];
+  /** show an arrow that leads to the talk house */
+  guideToHouse = false;
+
   private goto(to: MapId, x: number, y: number, dir: Dir) {
     if (this.fade.dir !== 0 || this.fade.pending) return;
     this.fade = { a: 0, dir: 1, pending: { to, x, y, dir } };
@@ -325,6 +334,7 @@ export class Game {
       case 'tree':
       case 'dj':
       case 'rink':
+      case 'house':
         this.ev.onInteract(h.kind);
         break;
     }
@@ -611,6 +621,7 @@ export class Game {
     // screen-space overlays
     if (!background) for (const l of m.labels) this.drawBanner(l.text, ox + l.x * S, oy + l.y * S);
     for (const a of avatars) this.drawAvatarOverlay(a, ox, oy);
+    if (this.guideToHouse) this.drawHouseGuide(ox, oy);
     this.updateHover(ox, oy);
 
     if (this.fade.a > 0) {
@@ -724,6 +735,51 @@ export class Game {
     const sx = Math.round(a.x - spr.width / 2), sy = Math.round(a.y - spr.height + 1 + bob + (a.sit ? -4 : 0));
     ctx.drawImage(spr, sx, sy);
   }
+  /** Arrow next to me pointing at the talk house door (or the way out to town), plus a marker over the door. */
+  private drawHouseGuide(ox: number, oy: number) {
+    const m = this.map;
+    if (m.id === 'house') return;
+    let tx: number, ty: number;
+    if (m.id === 'town') { tx = TALK_HOUSE.x; ty = TALK_HOUSE.y; }
+    else {
+      const p = m.portals.find((q) => q.to === 'town');
+      if (!p) return;
+      tx = p.x + p.w / 2; ty = p.y + p.h / 2;
+    }
+    const ctx = this.ctx, S = this.S, me = this.me;
+    const bob = Math.sin(this.time * 5) * 3;
+    // marker over the target
+    const mx = ox + tx * S, my = oy + (ty - (m.id === 'town' ? 70 : 16)) * S + bob;
+    ctx.font = '14px Galmuri11, "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(16,12,28,0.9)';
+    const tag = m.id === 'town' ? '💌 여기!' : '💌 마을로 나가요';
+    ctx.strokeText(tag, mx, my);
+    ctx.fillStyle = '#ff9ab0';
+    ctx.fillText(tag, mx, my);
+    // arrow around me
+    const dx = tx - me.x, dy = ty - me.y, d = Math.hypot(dx, dy);
+    if (d < 36) return;
+    const a = Math.atan2(dy, dx);
+    const k = Math.max(1.5, S * 0.75);
+    const cx = ox + me.x * S + Math.cos(a) * (30 + bob) * k * 1.4;
+    const cy = oy + (me.y - 14) * S + Math.sin(a) * (30 + bob) * k * 1.4;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    ctx.scale(k, k);
+    ctx.beginPath();
+    ctx.moveTo(14, 0); ctx.lineTo(-8, -10); ctx.lineTo(-3, 0); ctx.lineTo(-8, 10); ctx.closePath();
+    ctx.fillStyle = '#ff6b8a';
+    ctx.strokeStyle = '#2a1020';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawAvatarOverlay(a: Avatar, ox: number, oy: number) {
     const ctx = this.ctx, S = this.S;
     const hx = ox + Math.round(a.x) * S;
@@ -737,7 +793,7 @@ export class Game {
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(16,12,28,0.85)';
     ctx.strokeText(label, hx, hy - 2);
-    ctx.fillStyle = this.map.id === 'dj' && a.channel ? CHANNEL_COLORS[a.channel] : isMe ? '#ffe98a' : '#ffffff';
+    ctx.fillStyle = this.map.id === 'dj' && a.channel ? CHANNEL_COLORS[a.channel] : isMe ? '#ffe98a' : CLOSE_COLORS[closeness(this.myTags, a.tags).level];
     ctx.fillText(label, hx, hy - 2);
     let top = hy - 18;
     // trick name pops above the head

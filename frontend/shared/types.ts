@@ -1,5 +1,5 @@
-export type MapId = 'lodge' | 'town' | 'cafe' | 'dj' | 'rink';
-export const MAP_IDS: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'rink'];
+export type MapId = 'lodge' | 'town' | 'cafe' | 'dj' | 'rink' | 'house';
+export const MAP_IDS: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'rink', 'house'];
 
 /** Ice-rink tricks (keys: Space, Z, X, C, V). */
 export const TRICKS = ['jump', 'spin', 'airplane', 'stretch', 'swan'] as const;
@@ -24,7 +24,41 @@ export interface PlayerState {
   moving: boolean;
   sit: boolean;
   channel: number; // 0 = none, 1..3 DJ channel
+  /** profile tags (backend sends them in zone_state) */
+  tags?: string[];
 }
+
+/** Profile tags to pick on the join screen (same list as the backend, docs/api.md). */
+export const TAG_GROUPS: { name: string; tags: string[] }[] = [
+  { name: '취미', tags: ['영화', '드라마', '음악', '게임', '독서', '운동', '여행', '요리', '사진', '그림'] },
+  { name: '좋아하는 것', tags: ['카페투어', '맛집', '고양이', '강아지', '아이돌', '애니'] },
+  { name: '나는 이런 사람', tags: ['집콕', '야행성', '아침형', '수다쟁이', '경청러'] },
+  { name: '연말', tags: ['연말회고', '새해다짐', '크리스마스덕후'] },
+];
+export const TAGS_MIN = 3;
+export const TAGS_MAX = 5;
+
+/** Someone's public profile (player list, talk requests). */
+export interface Profile {
+  id: string;
+  name: string;
+  color: CharColor;
+  acc: Accessory;
+  tags: string[];
+  bio: string;
+  /** zone they are in right now (player list only) */
+  map?: MapId | null;
+}
+
+/** Tag closeness to me: 0 = none, 1 = some, 2 = close. Drives the green nickname colour. */
+export function closeness(mine: string[] | undefined, theirs: string[] | undefined): { level: 0 | 1 | 2; common: string[] } {
+  if (!mine?.length || !theirs?.length) return { level: 0, common: [] };
+  const common = theirs.filter((t) => mine.includes(t));
+  const union = new Set([...mine, ...theirs]).size;
+  const j = common.length / union;
+  return { level: common.length >= 3 || j >= 0.5 ? 2 : common.length >= 1 ? 1 : 0, common };
+}
+export const CLOSE_COLORS = ['#ffffff', '#b8f5a8', '#4ee06a'] as const;
 
 export interface ChatMsg {
   id: string;

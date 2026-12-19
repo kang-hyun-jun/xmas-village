@@ -182,3 +182,40 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .snow-balls .ball.on { background: #fff; }
 .snow-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
 .snow-bar span { display: block; height: 100%; background: linear-gradient(90deg, #cfe2ff, #ffffff); }
+
+/* ---------- profile tags, talk house ---------- */
+.join { max-height: 96vh; overflow-y: auto; }
+.join-profile { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.join-profile label { margin-top: 4px; }
+.tag-need { color: #ffb36b; }
+.tag-groups { display: flex; flex-direction: column; gap: 6px; }
+.tag-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tag-group-name { font-size: 11px; color: var(--muted); width: 82px; flex-shrink: 0; }
+.tag-pick { background: #161a2a; border: 2px solid var(--border); border-radius: 999px; padding: 2px 9px; font-size: 12px; color: inherit; cursor: pointer; }
+.tag-pick.on { border-color: #4ee06a; background: #1f3a26; color: #c9ffd2; }
+.tag-pick:disabled { opacity: 0.4; cursor: default; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.tag-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border); }
+.tag-chip.common { border-color: #4ee06a; color: #b8f5a8; background: #1f3a26; }
+.row-gap { display: flex; gap: 6px; align-items: center; }
+.players-panel { width: min(560px, 94vw); }
+.matched-banner { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #3a1f2c; border: 2px solid #ff6b8a; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.player-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.player-row { background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border); border-radius: 8px; }
+.player-row.open { border-color: #ff9ab0; }
+.player-head { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; border: none; color: inherit; cursor: pointer; padding: 4px 8px; text-align: left; }
+.player-name { font-weight: bold; }
+.player-name.big { font-size: 16px; }
+.common-count { font-size: 11px; color: #b8f5a8; }
+.player-place { margin-left: auto; }
+.player-profile { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px 52px; }
+.player-bio { font-size: 13px; }
+.close-label { font-size: 12px; color: #b8f5a8; }
+.talk-request { width: min(380px, 92vw); display: flex; flex-direction: column; gap: 10px; border-color: #ff6b8a; }
+.talk-from { display: flex; gap: 12px; align-items: center; }
+.talk-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.house-panel { position: fixed; right: 12px; top: 64px; width: 320px; z-index: 6; display: flex; flex-direction: column; gap: 8px; border-color: #ff9ab0; background: rgba(46, 26, 36, 0.95); }
+.house-label { font-size: 12px; color: #ffd0dc; }
+.house-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-btn { border-color: #4ee06a; }
+@media (max-width: 700px) { .house-panel { width: calc(100vw - 24px); top: 56px; } }

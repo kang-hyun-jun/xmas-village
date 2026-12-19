@@ -2,7 +2,7 @@
 // Backend messages are converted here into the client's own types, so the game and UI don't change.
 import type {
   Accessory, CharColor, ChatMsg, Emote, MapId, Ornament, OrnamentType, PlayerState, SeatInfo,
-  TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick, Welcome,
+  Profile, TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick, Welcome,
 } from '../../shared/types';
 import { API_URL, WS_URL } from '../config';
 import type { SnowEvent } from './snowplay';
@@ -23,6 +23,13 @@ export interface NetHandlers {
   chat(m: ChatMsg): void;
   treeAdded(o: Ornament): void;
   online(n: number): void;
+  /** someone asked me for a 1:1 talk */
+  talkRequest(r: { requestId: number; from: Profile; expiresAt: number }): void;
+  talkDeclined(name: string): void;
+  /** a talk request was accepted: both of us got a house */
+  talkMatched(m: { house: number; partner: Profile }): void;
+  talkEnded(name: string): void;
+  houseTopic(t: { tag: string; text: string; by: string }): void;
   status(connected: boolean): void;
   error(message: string): void;
 }
@@ -34,16 +41,18 @@ export let serverOffset = 0;
 export const serverNow = () => Date.now() + serverOffset;
 
 /** Zones the backend knows. */
-const SERVER_ZONES: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'rink'];
+const SERVER_ZONES: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'rink', 'house'];
 export const SERVER_ACCESSORIES: Accessory[] = ['none', 'glasses', 'scarf'];
 const SPAWN = { zone: 'lodge' as MapId, x: 128, y: 136 };
 
 // ---- backend shapes ----
 interface ApiOrnament { id: number; kind: OrnamentType; text: string; nickname: string; avatar: CharColor; u: number; v: number; createdAt: string }
 interface ApiSeat { userId: number; nickname: string; avatar: CharColor }
+interface ApiProfile { userId: number; nickname: string; avatar: CharColor; acc: Accessory; tags?: string[]; bio?: string; zone?: MapId | null }
+const toProfile = (p: ApiProfile): Profile => ({ id: String(p.userId), name: p.nickname, color: p.avatar, acc: p.acc, tags: p.tags ?? [], bio: p.bio ?? '', map: p.zone ?? null });
 interface ApiSnowman { id: number; x: number; y: number; hits: number; createdAt: number }
 const toSnowman = (s: ApiSnowman): SnowmanInfo => ({ id: String(s.id), x: s.x, y: s.y, hits: s.hits, age: Math.max(0, serverNow() - s.createdAt) });
-interface ApiUser { userId: number; nickname: string; avatar: CharColor; acc: Accessory; x: number; y: number; dir: PlayerState['dir']; moving: boolean; sit: boolean; channel: number }
+interface ApiUser { userId: number; nickname: string; avatar: CharColor; acc: Accessory; x: number; y: number; dir: PlayerState['dir']; moving: boolean; sit: boolean; channel: number; tags?: string[] }
 type Msg = { type: string; [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export class JoinError extends Error {
@@ -90,12 +99,12 @@ export class Net {
   get connected() { return this.ws?.readyState === WebSocket.OPEN; }
 
   /** POST /api/guests → GET /api/ornaments → WebSocket. Resolves once `welcome` arrives. */
-  async join(nickname: string, avatar: CharColor, acc: Accessory): Promise<void> {
+  async join(nickname: string, avatar: CharColor, acc: Accessory, tags: string[] = [], bio = ''): Promise<void> {
     let res: Response;
     try {
       res = await fetch(`${API_URL}/api/guests`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nickname, avatar, acc: SERVER_ACCESSORIES.includes(acc) ? acc : 'none' }),
+        body: JSON.stringify({ nickname, avatar, acc: SERVER_ACCESSORIES.includes(acc) ? acc : 'none', tags, bio }),
       });
     } catch {
       throw new JoinError('서버에 연결할 수 없어요', false);
@@ -175,7 +184,7 @@ export class Net {
         if (m.zone !== this.zone) break;
         const players: PlayerState[] = (m.users as ApiUser[])
           .filter((u) => String(u.userId) !== this.userId)
-          .map((u) => ({ id: String(u.userId), name: u.nickname, color: u.avatar, acc: u.acc, map: m.zone, x: u.x, y: u.y, dir: u.dir, moving: u.moving, sit: u.sit, channel: u.channel }));
+          .map((u) => ({ id: String(u.userId), name: u.nickname, color: u.avatar, acc: u.acc, map: m.zone, x: u.x, y: u.y, dir: u.dir, moving: u.moving, sit: u.sit, channel: u.channel, tags: u.tags ?? [] }));
         let tables: TablesState | undefined;
         if (m.tables) {
           tables = {};
@@ -193,6 +202,11 @@ export class Net {
       case 'player_moved': h.move({ id: String(m.userId), x: m.x, y: m.y, dir: m.dir, moving: m.moving, sit: m.sit }); break;
       case 'player_emote': h.emote(String(m.userId), m.emote); break;
       case 'player_trick': h.trick(String(m.userId), m.trick); break;
+      case 'talk_request': h.talkRequest({ requestId: m.requestId, from: toProfile(m.from), expiresAt: m.expiresAt }); break;
+      case 'talk_declined': h.talkDeclined(m.nickname ?? ''); break;
+      case 'talk_matched': h.talkMatched({ house: m.house, partner: toProfile(m.partner) }); break;
+      case 'talk_ended': h.talkEnded(m.nickname ?? ''); break;
+      case 'house_topic': h.houseTopic({ tag: m.tag, text: m.text, by: m.nickname ?? '' }); break;
       case 'player_updated': h.update({ id: String(m.userId), channel: m.channel }); break;
       case 'chat':
         h.chat({ id: m.userId != null ? String(m.userId) : '', name: m.nickname ?? '', color: m.avatar ?? 'snow', text: m.text, ts: Date.parse(m.sentAt) || Date.now(), map: this.zone, system: !!m.system });
@@ -211,6 +225,9 @@ export class Net {
         h.tableTopic({ table: m.table, topic: m.topic, votes: m.votes, changedAt: m.changedAt, mode: m.mode ?? null, deadline: m.deadline ?? null, closed: !!m.closed });
         break;
       case 'table_sit_result':
+      case 'players_result':
+      case 'talk_request_result':
+      case 'talk_respond_result':
       case 'table_mode_result': {
         const cb = this.pending.get(m.type);
         this.pending.delete(m.type);
@@ -307,6 +324,24 @@ export class Net {
     return { ok: !!r.ok, error: r.error ?? undefined };
   }
   vote(choice: 0 | 1) { this.send({ type: 'table_vote', choice }); }
+
+  // ---- profiles, 1:1 talk, private house ----
+  async players(): Promise<{ players: Profile[]; partner: string | null } | null> {
+    const r = await this.request({ type: 'players' }, 'players_result');
+    if (!r) return null;
+    return { players: (r.players as ApiProfile[]).map(toProfile), partner: r.partner == null ? null : String(r.partner) };
+  }
+  async talkRequest(to: string): Promise<{ ok: boolean; error?: string }> {
+    const r = await this.request({ type: 'talk_request', to: Number(to) }, 'talk_request_result');
+    if (!r) return { ok: false, error: '응답이 없어요' };
+    return { ok: !!r.ok, error: r.error ?? undefined };
+  }
+  async talkRespond(requestId: number, accept: boolean): Promise<{ ok: boolean; error?: string }> {
+    const r = await this.request({ type: 'talk_respond', requestId, accept }, 'talk_respond_result');
+    if (!r) return { ok: false, error: '응답이 없어요' };
+    return { ok: !!r.ok, error: r.error ?? undefined };
+  }
+  houseTopic(tag: string) { this.send({ type: 'house_topic', tag }); }
   tableChat(text: string) { this.send({ type: 'table_chat', text }); }
 
   private onUnload = () => {
