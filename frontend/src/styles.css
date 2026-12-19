@@ -175,3 +175,10 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .char-pick { flex: 1; white-space: nowrap; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: 12px; border: 2px solid transparent; background: rgba(255, 255, 255, 0.06); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .char-pick:hover { background: rgba(255, 255, 255, 0.12); }
 .char-pick.on { border-color: #f5c33b; background: rgba(245, 195, 59, 0.14); }
+
+.snow-hud { position: fixed; left: 12px; top: 64px; z-index: 4; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; max-width: 280px; pointer-events: none; }
+.snow-balls { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.snow-balls .ball { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #24161f; background: rgba(255, 255, 255, 0.15); }
+.snow-balls .ball.on { background: #fff; }
+.snow-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.snow-bar span { display: block; height: 100%; background: linear-gradient(90deg, #cfe2ff, #ffffff); }

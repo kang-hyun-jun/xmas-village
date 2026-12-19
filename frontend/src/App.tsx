@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick } from '../shared/types';
 import { Game, TRICK_INFO, type NetLike } from './game/engine';
+import { SNOW, type SnowHud } from './game/snowplay';
 import { JoinError, Net } from './game/net';
 import { audio } from './game/audio';
 import { loadSheet } from './game/sheet';
@@ -46,6 +47,7 @@ export default function App() {
   const [tableMsgs, setTableMsgs] = useState<TableChatMsg[]>([]);
   const [topic, setTopic] = useState<TableTopic | null>(null);
   const [myVote, setMyVote] = useState<0 | 1 | null>(null);
+  const [snow, setSnow] = useState<SnowHud>({ balls: 0, roll: 0, snowmanHits: null });
   const setTable = (t: number | null) => {
     tableRef.current = t;
     setTableState(t);
@@ -75,6 +77,7 @@ export default function App() {
         if (m.id !== 'dj') setChannel(0);
       },
       onHint: setHint,
+      onSnow: setSnow,
       onInteract: (k) => {
         if (k === 'tree') setPanel('tree');
         else if (k === 'rink') setPanel('rink');
@@ -318,6 +321,7 @@ export default function App() {
                 <li><kbd>E</kbd>(한글 <kbd>ㄷ</kbd>) 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
                 <li><kbd>Enter</kbd> 채팅 · <kbd>Esc</kbd> 닫기</li>
                 <li><kbd>1</kbd>~<kbd>6</kbd> 감정표현</li>
+                <li>마을 눈밭: <kbd>Space</kbd> 누른 채 걸으면 눈 굴리기 (10초면 눈사람) · 클릭으로 눈덩이 던지기 · 눈사람 옆에서 <kbd>Space</kbd> 10번 부수기</li>
                 <li>아이스링크 얼음 위: <kbd>Space</kbd> 점프 · <kbd>Z</kbd> 회전 · <kbd>X</kbd> 비행기 · <kbd>C</kbd> 기지개 · <kbd>V</kbd> 백조</li>
               </ul>
               <div className="muted small">오두막 문으로 나가면 마을 광장의 소원 트리, 카페, 음악 감상 공간, 아이스링크로 갈 수 있어요. 카페 테이블에서 E를 누르면 앉아서 테이블 사람들끼리 대화해요.</div>
@@ -332,6 +336,27 @@ export default function App() {
                 </button>
               ))}
               <div className="muted small">얼음 위에서 방향키로 미끄러져요 · Shift 가속</div>
+            </div>
+          )}
+          {map.id === 'town' && (
+            <div className="panel snow-hud">
+              <div className="snow-balls" title="모아 둔 눈덩이">
+                ❄ {Array.from({ length: SNOW.maxBalls }, (_, i) => (
+                  <span key={i} className={i < snow.balls ? 'ball on' : 'ball'} />
+                ))}
+              </div>
+              {snow.roll > 0 ? (
+                <div className="snow-roll">
+                  <div className="snow-bar"><span style={{ width: `${Math.min(100, (snow.roll / SNOW.snowmanAfter) * 100)}%` }} /></div>
+                  <div className="muted small">
+                    굴리는 중 {snow.roll.toFixed(1)}초 · 떼면 눈덩이 {Math.min(SNOW.maxBalls - snow.balls, Math.floor(snow.roll / SNOW.perBall))}개 · {SNOW.snowmanAfter}초면 눈사람
+                  </div>
+                </div>
+              ) : snow.snowmanHits !== null ? (
+                <div className="muted small"><kbd>Space</kbd> 연타로 눈사람 부수기 ({snow.snowmanHits}/{SNOW.hitsToBreak})</div>
+              ) : (
+                <div className="muted small"><kbd>Space</kbd> 누른 채 눈밭 걷기: 눈 굴리기 · 클릭: 던지기</div>
+              )}
             </div>
           )}
           {hint && !panel && (

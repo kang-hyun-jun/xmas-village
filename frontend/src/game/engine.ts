@@ -1,6 +1,7 @@
 import type { Dir, Emote, MapId, Ornament, PlayerState, SeatInfo, TablesState, Trick } from '../../shared/types';
 import { EMOTES } from '../../shared/types';
 import { prop, tileSprite, T, type Light, type PropDef } from './art';
+import { SnowPlay, type SnowHud } from './snowplay';
 import { birdSprite, emoteSprite, hasSkateArt, ornamentSprite, skateSprite, trickFrame, CHAR_W, CHAR_H, SKATE_ART, SKATE_OFF, type SkatePose } from './characters';
 import { MAPS, sceneImage, tileSolid, type Interact, type MapDef, type PropInst } from './maps';
 
@@ -33,6 +34,8 @@ export interface GameEvents {
   /** player pressed E at a cafe table: ask the server for a seat (preferred index) */
   onTableSit(table: number, seat: number): void;
   onTableLeave(): void;
+  /** snowball count / rolling time / hits on the snowman next to the player (town snow play) */
+  onSnow?(h: SnowHud): void;
 }
 export interface NetLike {
   move(s: Pick<PlayerState, 'x' | 'y' | 'dir' | 'moving' | 'sit'>): void;
@@ -78,6 +81,7 @@ export class Game {
   private hintLabel: string | null = null;
   private mouse = { x: -1, y: -1 };
   private hoverId: string | null = null;
+  snowplay: SnowPlay;
 
   constructor(public canvas: HTMLCanvasElement, private ev: GameEvents, private net: NetLike) {
     this.ctx = canvas.getContext('2d')!;
@@ -89,6 +93,8 @@ export class Game {
     window.addEventListener('resize', this.resize);
     canvas.addEventListener('mousemove', this.onMouse);
     canvas.addEventListener('mouseleave', this.onMouseLeave);
+    canvas.addEventListener('mousedown', this.onMouseDown);
+    this.snowplay = new SnowPlay((h) => this.ev.onSnow?.(h), (t) => this.ev.onToast(t));
     this.resize();
   }
 
@@ -106,6 +112,7 @@ export class Game {
     window.removeEventListener('resize', this.resize);
     this.canvas.removeEventListener('mousemove', this.onMouse);
     this.canvas.removeEventListener('mouseleave', this.onMouseLeave);
+    this.canvas.removeEventListener('mousedown', this.onMouseDown);
   }
 
   // ---------- external updates ----------
@@ -242,11 +249,16 @@ export class Game {
     // E on any keyboard layout (Korean input gives 'ㄷ')
     if ((e.code === 'KeyE' || k === 'e' || k === 'ㄷ') && !e.repeat) this.interact();
     if (/^[1-6]$/.test(k) && !e.repeat) this.doEmote(EMOTES[Number(k) - 1]);
+    if (k === ' ' && !e.repeat) this.snowplay.spaceDown(this.map, this.me);
     const trick = this.map?.id === 'rink' ? TRICK_BY_CODE.get(e.code) : undefined;
     if (trick && !e.repeat) this.doTrick(trick);
     this.keys.add(k);
   };
-  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
+  private onKeyUp = (e: KeyboardEvent) => {
+    const k = e.key.toLowerCase();
+    this.keys.delete(k);
+    if (k === ' ') this.snowplay.spaceUp();
+  };
   private onBlur = () => this.keys.clear();
   clearKeys() {
     this.keys.clear();
@@ -254,6 +266,13 @@ export class Game {
   private onMouse = (e: MouseEvent) => {
     const r = this.canvas.getBoundingClientRect();
     this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  /** Click: throw a snowball at that spot (town). */
+  private onMouseDown = (e: MouseEvent) => {
+    if (e.button !== 0 || this.inputBlocked || this.fade.dir !== 0 || this.map.id !== 'town') return;
+    const r = this.canvas.getBoundingClientRect();
+    const wx = (e.clientX - r.left) / this.S + this.cam.x, wy = (e.clientY - r.top) / this.S + this.cam.y;
+    this.snowplay.throwAt(this.map, this.me, wx, wy, this.time);
   };
   private onMouseLeave = () => {
     this.mouse = { x: -1, y: -1 };
@@ -369,7 +388,7 @@ export class Game {
     if (this.onIce(me) && !me.sit) this.skate(vx, vy, dt);
     else if (vx || vy) {
       const len = Math.hypot(vx, vy);
-      const sp = (SPEED * (this.keys.has('shift') ? 1.5 : 1) * dt) / len;
+      const sp = (SPEED * (this.keys.has('shift') ? 1.5 : 1) * this.snowplay.speed(this.time, this.keys.has(' ')) * dt) / len;
       if (Math.abs(vx) > Math.abs(vy) || (vx && !vy)) me.dir = vx < 0 ? 'left' : 'right';
       else me.dir = vy < 0 ? 'up' : 'down';
       const nx = me.x + vx * sp;
@@ -386,6 +405,7 @@ export class Game {
       }
     } else { me.moving = false; this.vel = { x: 0, y: 0 }; }
     if (me.trick && !this.trickActive(me)) me.trick = undefined;
+    this.snowplay.update(dt, this.time, this.map, me, this.keys.has(' ') && !this.inputBlocked, this.others.values());
 
     // portals
     if (this.fade.dir === 0)
@@ -565,8 +585,10 @@ export class Game {
     }
     const avatars = [this.me, ...this.others.values()];
     for (const a of avatars) list.push({ y: a.y + (a.sit ? 14 : 0), draw: () => this.drawAvatar(a) });
+    list.push(...this.snowplay.sortables(ctx, m, this.me, this.time));
     list.sort((a, b) => a.y - b.y);
     for (const d of list) d.draw();
+    if (m.id === 'town') this.snowplay.drawTop(ctx, this.time, avatars);
 
     // lighting
     this.renderLighting(ox, oy);
