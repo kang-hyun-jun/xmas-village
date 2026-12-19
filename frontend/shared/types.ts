@@ -1,0 +1,59 @@
+export type MapId = 'lodge' | 'town' | 'cafe' | 'dj' | 'plaza';
+export const MAP_IDS: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'plaza'];
+
+export type Dir = 'down' | 'up' | 'left' | 'right';
+
+export const CHAR_COLORS = ['blue', 'orange', 'yellow', 'pink', 'green', 'purple', 'snow'] as const;
+export type CharColor = (typeof CHAR_COLORS)[number];
+export const ACCESSORIES = ['none', 'glasses', 'scarf'] as const;
+export type Accessory = (typeof ACCESSORIES)[number];
+
+export interface PlayerState {
+  id: string;
+  name: string;
+  color: CharColor;
+  acc: Accessory;
+  map: MapId;
+  x: number;
+  y: number;
+  dir: Dir;
+  moving: boolean;
+  sit: boolean;
+  channel: number; // 0 = none, 1..3 DJ channel
+}
+
+export interface ChatMsg {
+  id: string;
+  name: string;
+  color: CharColor;
+  text: string;
+  ts: number;
+  map: MapId;
+  system?: boolean;
+}
+
+export const ORNAMENTS = ['ball', 'gold', 'bell', 'candy', 'gift', 'bow', 'stocking', 'candle', 'wreath'] as const;
+export type OrnamentType = (typeof ORNAMENTS)[number];
+
+export interface Ornament {
+  id: string;
+  type: OrnamentType;
+  message: string;
+  name: string;
+  u: number; // -0.5..0.5 horizontal (relative to tree width at v)
+  v: number; // 0..1 from top to bottom of foliage
+  ts: number;
+}
+
+export const EMOTES = ['sparkle', 'steam', 'note', 'sleep', 'heart', 'wow'] as const;
+export type Emote = (typeof EMOTES)[number];
+
+export interface Welcome {
+  selfId: string;
+  serverTime: number;
+  self: PlayerState;
+  players: PlayerState[];
+  chat: ChatMsg[];
+  tree: Ornament[];
+  online: number;
+}

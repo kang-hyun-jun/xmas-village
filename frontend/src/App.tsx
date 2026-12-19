@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState } from '../shared/types';
+import { Game, type NetLike } from './game/engine';
+import { Net } from './game/net';
+import { audio } from './game/audio';
+import type { MapDef } from './game/maps';
+import { JoinScreen } from './ui/JoinScreen';
+import { ChatBox } from './ui/ChatBox';
+import { DjPanel, OrnamentTip, RinkModal, TreePanel } from './ui/Panels';
+
+type Panel = 'tree' | 'rink' | null;
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const gameRef = useRef<Game | null>(null);
+  const netRef = useRef<Net | null>(null);
+  const mapRef = useRef<MapDef | null>(null);
+  const treeRef = useRef<Ornament[]>([]);
+
+  const [phase, setPhase] = useState<'join' | 'play'>('join');
+  const [connecting, setConnecting] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [map, setMap] = useState<MapDef | null>(null);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [online, setOnline] = useState(1);
+  const [hint, setHint] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [tree, setTree] = useState<Ornament[]>([]);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [hover, setHover] = useState<{ sx: number; sy: number; o: Ornament } | null>(null);
+  const [channel, setChannel] = useState(0);
+  const [djCounts, setDjCounts] = useState<number[]>([0, 0, 0, 0]);
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(0.5);
+  const [help, setHelp] = useState(false);
+  const [chatFocus, setChatFocus] = useState(false);
+
+  const toastTimer = useRef(0);
+  const showToast = useCallback((t: string) => {
+    setToast(t);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3000);
+  }, []);
+
+  const updateTree = (list: Ornament[]) => {
+    treeRef.current = list;
+    setTree(list);
+    gameRef.current?.setTree(list);
+  };
+
+  const startGame = useCallback((self: PlayerState, others: PlayerState[], net: NetLike) => {
+    const game = new Game(canvasRef.current!, {
+      onMapChange: (m) => {
+        mapRef.current = m;
+        setMap(m);
+        setChat([]);
+        setPanel(null);
+        if (m.id !== 'dj') setChannel(0);
+      },
+      onHint: setHint,
+      onInteract: (k) => {
+        if (k === 'tree') setPanel('tree');
+        else if (k === 'rink') setPanel('rink');
+        else showToast('🎧 오른쪽 패널에서 채널을 골라 보세요');
+      },
+      onHover: setHover,
+      onToast: showToast,
+    }, net);
+    try {
+      game.setTree(treeRef.current);
+      game.start(self);
+      game.setOthers(others);
+    } catch (err) {
+      // leave gameRef empty so the offline fallback can take over
+      game.destroy();
+      console.error('game start failed', err);
+      return;
+    }
+    gameRef.current = game;
+    if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = game;
+    setPhase('play');
+  }, [showToast]);
+
+  const join = (name: string, color: CharColor, acc: Accessory) => {
+    audio.init();
+    setConnecting(true);
+    const net = new Net({
+      status: setConnected,
+      welcome: (w) => {
+        updateTree(w.tree);
+        setOnline(w.online);
+        gameRef.current?.destroy(); // reconnect: start fresh
+        startGame(w.self, w.players, net);
+        setChat(w.chat);
+      },
+      mapState: (s) => {
+        gameRef.current?.setOthers(s.players);
+        setChat(s.chat);
+      },
+      join: (p) => gameRef.current?.upsertOther(p),
+      leave: (id) => gameRef.current?.removeOther(id),
+      move: (d) => gameRef.current?.moveOther(d),
+      update: (d) => gameRef.current?.moveOther(d),
+      emote: (id, e) => gameRef.current?.showEmote(id, e),
+      chat: (m) => {
+        if (m.map !== mapRef.current?.id) return;
+        if (!m.system) gameRef.current?.say(m.id, m.text);
+        setChat((c) => [...c.slice(-80), m]);
+      },
+      treeAdded: (o) => updateTree([...treeRef.current, o]),
+      online: setOnline,
+    });
+    netRef.current = net;
+    net.socket.on('connect', () => net.join(name, color, acc));
+    // fallback: explore alone if the server is unreachable
+    setTimeout(() => {
+      if (gameRef.current) return;
+      net.close();
+      netRef.current = null;
+      setOffline(true);
+      const self: PlayerState = { id: 'me', name: name || '손님', color, acc, map: 'lodge', x: 128, y: 136, dir: 'down', moving: false, sit: false, channel: 0 };
+      startGame(self, [], { move() {}, changeMap() {}, emote() {} });
+    }, 4000);
+  };
+
+  // music follows the place / DJ channel
+  useEffect(() => {
+    if (!map) return;
+    audio.play(map.music === 'dj' ? (channel ? `ch${channel}` : null) : map.music);
+  }, [map, channel]);
+  useEffect(() => audio.setMuted(muted), [muted]);
+  useEffect(() => audio.setVolume(volume), [volume]);
+
+  // DJ listener counts
+  useEffect(() => {
+    if (map?.id !== 'dj') return;
+    const id = setInterval(() => {
+      const g = gameRef.current;
+      if (!g) return;
+      const c = [0, 0, 0, 0];
+      for (const p of [g.me, ...g.others.values()]) c[p.channel] = (c[p.channel] ?? 0) + 1;
+      setDjCounts(c);
+    }, 700);
+    return () => clearInterval(id);
+  }, [map]);
+
+  // block game input while typing or in a modal
+  useEffect(() => {
+    const g = gameRef.current;
+    if (!g) return;
+    g.inputBlocked = chatFocus || panel !== null;
+    if (g.inputBlocked) g.clearKeys();
+  }, [chatFocus, panel]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPanel(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const sendChat = (text: string) => {
+    const g = gameRef.current;
+    if (!g) return;
+    if (netRef.current) netRef.current.chat(text);
+    else {
+      g.say(g.me.id, text);
+      setChat((c) => [...c, { id: g.me.id, name: g.me.name, color: g.me.color, text, ts: Date.now(), map: g.me.map }]);
+    }
+  };
+  const emote = (e: Emote) => gameRef.current?.doEmote(e);
+  const pickChannel = (c: number) => {
+    setChannel(c);
+    gameRef.current?.setChannel(c);
+    netRef.current?.channel(c);
+  };
+  const addOrnament = async (type: OrnamentType, message: string): Promise<string | null> => {
+    const net = netRef.current;
+    if (!net) {
+      const g = gameRef.current!;
+      updateTree([...treeRef.current, { id: String(Date.now()), type, message, name: g.me.name, u: (Math.random() - 0.5) * 0.8, v: 0.15 + Math.random() * 0.8, ts: Date.now() }]);
+      showToast('🎄 트리에 장식을 달았어요 (오프라인)');
+      return null;
+    }
+    const r = await net.addOrnament(type, message);
+    if (r.ok) showToast('🎄 트리에 장식을 달았어요!');
+    return r.ok ? null : r.error ?? '실패했어요';
+  };
+
+  return (
+    <>
+      <canvas ref={canvasRef} className="game" />
+      {phase === 'join' && <JoinScreen onJoin={join} connecting={connecting} />}
+      {phase === 'play' && map && (
+        <>
+          <div className="hud-left">
+            <div className="pill big">📍 {map.name}</div>
+            <div className="pill">
+              <span className={offline ? 'dot off' : connected ? 'dot on' : 'dot off'} />
+              {offline ? '오프라인 둘러보기' : `접속 ${online}명`}
+            </div>
+          </div>
+          <div className="hud-right">
+            <button className="icon-btn big" onClick={() => setMuted(!muted)} title="음악">{muted ? '🔇' : '🔊'}</button>
+            <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="vol" />
+            <button className="icon-btn big" onClick={() => setHelp(!help)} title="도움말">❔</button>
+          </div>
+          {help && (
+            <div className="panel help">
+              <div className="pill">조작법</div>
+              <ul>
+                <li><kbd>WASD</kbd>/<kbd>방향키</kbd> 이동 · <kbd>Shift</kbd> 달리기</li>
+                <li><kbd>E</kbd> 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
+                <li><kbd>Enter</kbd> 채팅 · <kbd>Esc</kbd> 닫기</li>
+                <li><kbd>1</kbd>~<kbd>6</kbd> 감정표현</li>
+              </ul>
+              <div className="muted small">오두막 문으로 나가면 카페 · DJ 라운지 · 광장 · 아이스링크로 갈 수 있어요.</div>
+            </div>
+          )}
+          {hint && !panel && (
+            <div className="hint"><kbd>E</kbd> {hint}</div>
+          )}
+          {toast && <div className="toast">{toast}</div>}
+          <ChatBox messages={chat} place={map.name} onSend={sendChat} onFocusChange={setChatFocus} onEmote={emote} />
+          {map.id === 'dj' && <DjPanel channel={channel} counts={djCounts} onChannel={pickChannel} />}
+          {hover && !panel && <OrnamentTip info={hover} />}
+          {panel === 'tree' && <TreePanel tree={tree} onClose={() => setPanel(null)} onSubmit={addOrnament} />}
+          {panel === 'rink' && <RinkModal onClose={() => setPanel(null)} />}
+        </>
+      )}
+    </>
+  );
+}
