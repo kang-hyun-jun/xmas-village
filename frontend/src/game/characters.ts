@@ -325,7 +325,7 @@ export function emoteSprite(e: Emote) {
   const img = emoteImages[e];
   if (img) {
     c = document.createElement('canvas');
-    c.width = 16; c.height = 16;
+    c.width = 20; c.height = 20;
     const ctx = c.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, 0, 0, c.width, c.height);

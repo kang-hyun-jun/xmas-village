@@ -80,8 +80,8 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .chat-input { display: flex; gap: 6px; }
 .chat-input input { padding: 6px 10px; }
 .emotes { display: flex; gap: 4px; }
-.emote-btn { flex: 1; min-height: 42px; background: #161a2a; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; padding: 2px 0; position: relative; display: grid; place-items: center; }
-.emote-btn img { width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; }
+.emote-btn { flex: 1; min-height: 52px; background: #161a2a; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; padding: 2px 0; position: relative; display: grid; place-items: center; }
+.emote-btn img { width: 44px; height: 44px; object-fit: contain; image-rendering: pixelated; }
 .emote-btn span { position: absolute; right: 3px; bottom: 1px; font-size: 9px; color: var(--muted); }
 .emote-btn:hover { border-color: var(--gold); }
 
