@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TAG_GROUPS, TAGS_MAX, TAGS_MIN, type Accessory, type CharColor } from '../../shared/types';
 import { birdSprite, CHARACTERS, loadChars } from '../game/characters';
 import { GuideModal } from './Guide';
+import { TagQuizModal, type QuizResult } from './TagQuiz';
 import { pingServer } from '../game/net';
 
 export function BirdPreview({ color, acc, size = 96, dir = 'down' as const }: { color: CharColor; acc: Accessory; size?: number; dir?: 'down' | 'right' | 'up' | 'left' }) {
@@ -45,6 +46,12 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
   // the guide opens by itself on the first visit
   const [guide, setGuide] = useState(() => !localStorage.getItem('guideSeen'));
   const closeGuide = () => { localStorage.setItem('guideSeen', '1'); setGuide(false); };
+  const [quiz, setQuiz] = useState(false);
+  const applyQuiz = (r: QuizResult) => {
+    setTags(r.tags.map((t) => t.tag).slice(0, TAGS_MAX));
+    if (!bio.trim() && r.summary) setBio(r.summary.slice(0, 40));
+    setQuiz(false);
+  };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!tagsOk) return;
@@ -90,6 +97,7 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
           <label>한 줄 소개 <span className="muted small">(선택)</span></label>
           <input value={bio} onChange={(e) => setBio(e.target.value)} maxLength={40} placeholder="예) 붕어빵은 팥파, 겨울엔 귤 한 박스" />
           <label>나를 표현하는 태그 <span className={tagsOk ? 'muted small' : 'small tag-need'}>{tags.length}/{TAGS_MAX} · {TAGS_MIN}개 이상 골라 주세요</span></label>
+          <button type="button" className="btn quiz-btn" onClick={() => setQuiz(true)}>🔮 성향 테스트로 AI에게 태그 추천받기 <span className="muted small">(질문 8개 · 1분)</span></button>
           <div className="tag-groups">
             {TAG_GROUPS.map((g) => (
               <div key={g.name} className="tag-group">
@@ -108,6 +116,7 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
         <div className="keys muted">이동 WASD·방향키 · 달리기 Shift · 상호작용 E · 채팅 Enter · 감정표현 1~6</div>
       </form>
       {guide && <GuideModal onClose={closeGuide} />}
+      {quiz && <TagQuizModal onApply={applyQuiz} onClose={() => setQuiz(false)} />}
     </div>
   );
 }

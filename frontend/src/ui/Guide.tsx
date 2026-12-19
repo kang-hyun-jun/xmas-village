@@ -25,7 +25,7 @@ export function GuideModal({ onClose }: { onClose(): void }) {
 
           <section className="guide-sec">
             <h3>🏷 1. 프로필과 태그 · 비슷한 사람은 초록색</h3>
-            <p>입장할 때 한 줄 소개와 나를 표현하는 태그 3~5개를 골라요. 다른 사람의 이름 색이 나와 태그가 얼마나 겹치는지 알려 줘요.</p>
+            <p>입장할 때 한 줄 소개와 나를 표현하는 태그 3~5개를 골라요. <b>🔮 성향 테스트</b>(질문 8개)에 답하면 AI(Gemini)가 답변을 읽고 어울리는 태그와 이유를 추천해 줘요. 다른 사람의 이름 색이 나와 태그가 얼마나 겹치는지 알려 줘요.</p>
             <p><span className="guide-close2">진한 초록</span> 3개 이상 겹침 · <span className="guide-close1">연한 초록</span> 1~2개 · 흰색 겹치는 태그 없음</p>
             <p><b>다른 사람을 클릭</b>하면 그 사람의 프로필(소개, 태그, 겹치는 태그)을 보고 바로 대화를 신청할 수 있어요. 오른쪽 아래에는 내 프로필이 보여요.</p>
             <p className="guide-try">해 보기: 탭 A에서 탭 B의 캐릭터를 클릭 → 프로필 확인</p>

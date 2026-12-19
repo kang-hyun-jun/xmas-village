@@ -155,7 +155,7 @@ public class TagSuggester {
 		for (TagSuggestRequest.Answer a : answers) {
 			for (String h : a.hints()) {
 				score.merge(h, 1, Integer::sum);
-				why.putIfAbsent(h, cut("'" + a.answer() + "'를 골랐어요", REASON_MAX));
+				why.putIfAbsent(h, cut("고른 답: " + a.answer(), REASON_MAX));
 			}
 		}
 		List<TagSuggestResponse.Suggestion> out = score.entrySet().stream()
