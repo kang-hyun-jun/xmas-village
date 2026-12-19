@@ -3,7 +3,9 @@ import type { ChatMsg, Emote } from '../../shared/types';
 import { EMOTES } from '../../shared/types';
 import { PALETTES } from '../game/characters';
 
-const EMOTE_ICON: Record<Emote, string> = { sparkle: '✨', steam: '☕', note: '🎵', sleep: '💤', heart: '❤️', wow: '❗' };
+const EMOTE_ASSET: Record<Emote, string> = {
+  sparkle: 'sparkle', steam: 'coffee', note: 'music', sleep: 'sleep', heart: 'heart', wow: 'alert',
+};
 
 interface Props {
   messages: ChatMsg[];
@@ -83,7 +85,8 @@ export function ChatBox({ messages, place, onSend, onFocusChange, onEmote, enter
       <div className="emotes">
         {EMOTES.map((e, i) => (
           <button key={e} className="emote-btn" title={`${i + 1}`} onClick={() => onEmote(e)}>
-            {EMOTE_ICON[e]}<span>{i + 1}</span>
+            <img src={`${import.meta.env.BASE_URL}sprites/emotes/${EMOTE_ASSET[e]}.png`} alt="" />
+            <span>{i + 1}</span>
           </button>
         ))}
       </div>

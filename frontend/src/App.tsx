@@ -4,7 +4,7 @@ import { Game, TRICK_INFO, type NetLike } from './game/engine';
 import { JoinError, Net } from './game/net';
 import { audio } from './game/audio';
 import { loadSheet } from './game/sheet';
-import { loadChars, loadSkateArt } from './game/characters';
+import { loadChars, loadEmoteArt, loadSkateArt } from './game/characters';
 import type { MapDef } from './game/maps';
 import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
@@ -123,7 +123,7 @@ export default function App() {
     audio.init();
     setConnecting(true);
     // props are cut from the sprite sheet, so it must be loaded before the map is built
-    await Promise.all([loadSheet(), loadChars(), loadSkateArt()]).catch((e) => console.error(e));
+    await Promise.all([loadSheet(), loadChars(), loadSkateArt(), loadEmoteArt()]).catch((e) => console.error(e));
     const net = new Net({
       status: (on) => {
         setConnected(on);

@@ -300,11 +300,38 @@ export function birdSprite(color: CharColor, acc: Accessory, dir: Dir, frame: nu
   return c;
 }
 
-// ---------- emote icons (9x9) ----------
+// ---------- shared emote art (chat buttons + overhead sprites) ----------
+const EMOTE_FILES: Record<Emote, string> = {
+  sparkle: 'sparkle', steam: 'coffee', note: 'music', sleep: 'sleep', heart: 'heart', wow: 'alert',
+};
+const emoteImages: Partial<Record<Emote, HTMLImageElement>> = {};
+let emoteLoading: Promise<void> | null = null;
+export function loadEmoteArt(): Promise<void> {
+  if (!emoteLoading) {
+    emoteLoading = Promise.all(Object.entries(EMOTE_FILES).map(([key, file]) => new Promise<void>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => { emoteImages[key as Emote] = img; resolve(); };
+      img.onerror = () => reject(new Error(`emote art failed to load: ${file}`));
+      img.src = `${import.meta.env.BASE_URL}sprites/emotes/${file}.png`;
+    }))).then(() => {});
+  }
+  return emoteLoading;
+}
+
 const emoteCache = new Map<string, HTMLCanvasElement>();
 export function emoteSprite(e: Emote) {
   let c = emoteCache.get(e);
   if (c) return c;
+  const img = emoteImages[e];
+  if (img) {
+    c = document.createElement('canvas');
+    c.width = 16; c.height = 16;
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    emoteCache.set(e, c);
+    return c;
+  }
   const p = new Pix(11, 11);
   const Y = '#ffd866', W = '#ffffff', G = '#9aa0ac';
   switch (e) {
