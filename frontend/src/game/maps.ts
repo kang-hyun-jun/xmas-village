@@ -31,26 +31,8 @@ export interface MapDef {
   darkness: number;
   tint: string;
   music: string;
-  /** Full-room illustration used as a scene background; the tile map remains responsible for movement. */
-  background?: string;
   dance?: { x: number; y: number; w: number; h: number }; // tile rect
 }
-
-const SCENE_BACKGROUNDS = { cafe: 'maps/cafe.webp', lodge: 'maps/lodge.webp', rink: 'maps/rink.webp' } as const;
-const sceneImages = new Map<string, HTMLImageElement>();
-let sceneLoading: Promise<void> | null = null;
-export function loadSceneArt(): Promise<void> {
-  if (!sceneLoading) {
-    sceneLoading = Promise.all(Object.values(SCENE_BACKGROUNDS).map((path) => new Promise<void>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => { sceneImages.set(path, img); resolve(); };
-      img.onerror = () => reject(new Error(`scene art failed to load: ${path}`));
-      img.src = import.meta.env.BASE_URL + path;
-    }))).then(() => {});
-  }
-  return sceneLoading;
-}
-export function sceneImage(path?: string) { return path ? sceneImages.get(path) ?? null : null; }
 
 function blank(id: MapId, name: string, w: number, h: number, fill: string): MapDef {
   return {
@@ -92,28 +74,26 @@ const seat = (x: number, y: number, dir: Dir = 'down'): Interact => ({ x, y: y +
 function lodge(): MapDef {
   const m = blank('lodge', '벽난로 오두막', 16, 12, 'wood');
   room(m, 'brick', 'walltop', 'wood', 7);
-  m.music = 'lodge'; m.darkness = 0; m.background = SCENE_BACKGROUNDS.lodge;
-  m.spawn = { x: 128, y: 164 };
+  m.music = 'lodge'; m.darkness = 0.12; m.tint = '#3a2010';
+  m.spawn = { x: 128, y: 136 };
   for (let x = 6; x < 240; x += 42) P(m, 'garland', x, 36);
-  P(m, 'window', 20, 10); P(m, 'window', 198, 10);
-  P(m, 'fireplace', 2, 98);
+  P(m, 'window', 30, 10); P(m, 'window', 190, 10);
+  P(m, 'fireplace', 104, 16);
   P(m, 'stockingDeco', 112, 34); P(m, 'stockingDeco', 132, 34);
   P(m, 'reindeer', 74, 10);
-  P(m, 'bookshelf', 8, 22);
-  P(m, 'djBooth', 88, 34);
-  P(m, 'xmasTreeM', 12, 50);
-  P(m, 'gifts', 18, 108);
-  P(m, 'rug', 92, 104);
-  P(m, 'coffeeTable', 112, 98);
-  P(m, 'sofa', 104, 128);
-  P(m, 'armchair', 52, 96); P(m, 'armchair', 174, 96);
-  P(m, 'lampStand', 16, 142);
+  P(m, 'bookshelf', 18, 22);
+  P(m, 'xmasTree', 200, 30);
+  P(m, 'gifts', 194, 74);
+  P(m, 'rug', 92, 98);
+  P(m, 'sofa', 40, 100);
+  P(m, 'armchair', 170, 102);
+  P(m, 'lampStand', 20, 112);
   P(m, 'plant', 222, 140);
   P(m, 'plant', 22, 146);
   m.portals.push({ x: 112, y: 182, w: 32, h: 10, to: 'town', tx: 384, ty: 144, dir: 'down' });
-  m.interacts.push({ x: 24, y: 150, r: 30, kind: 'fire', label: '불 쬐기' });
-  m.interacts.push(seat(64, 120), seat(182, 120), seat(128, 151));
-  m.labels = [];
+  m.interacts.push({ x: 128, y: 70, r: 26, kind: 'fire', label: '불 쬐기' });
+  m.interacts.push(seat(52, 118), seat(70, 118), seat(181, 120));
+  m.labels.push({ x: 128, y: 8, text: '🔥 벽난로 오두막' });
   return m;
 }
 
@@ -189,14 +169,14 @@ function town(): MapDef {
 export const CAFE_TABLES: { id: number; tx: number; ty: number }[] = [
   { id: 1, tx: 136, ty: 128 },
   { id: 2, tx: 236, ty: 128 },
-  { id: 3, tx: 136, ty: 184 },
-  { id: 4, tx: 236, ty: 184 },
+  { id: 3, tx: 136, ty: 212 },
+  { id: 4, tx: 236, ty: 212 },
   { id: 5, tx: 318, ty: 170 },
 ];
 function cafe(): MapDef {
   const m = blank('cafe', '크리스마스 카페', 24, 19, 'cafe2');
   room(m, 'woodwall', 'cafetop', 'cafe2', 11, 3);
-  m.music = 'cafe'; m.darkness = 0; m.background = SCENE_BACKGROUNDS.cafe;
+  m.music = 'cafe'; m.darkness = 0.08; m.tint = '#3a1c08';
   m.spawn = { x: 192, y: 272 };
   // walls
   for (let x = 6; x < 368; x += 42) P(m, 'garlandLanterns', x, 52);
@@ -250,13 +230,13 @@ function cafe(): MapDef {
   P(m, 'lantern', 156, 272); P(m, 'lantern', 216, 272);
   P(m, 'cafeDoor', 166, 258);
   m.portals.push({ x: 176, y: 290, w: 32, h: 10, to: 'town', tx: 648, ty: 142, dir: 'down' });
-  m.labels = [];
+  m.labels.push({ x: 192, y: 4, text: '☕ 크리스마스 카페 · 테이블에서 E로 앉아 대화해요' });
   return m;
 }
 
 // ---------------- Ice rink ----------------
 /** Inner ice area (tiles) and its rounded-corner radius. */
-export const RINK = { x: 1, y: 6, w: 42, h: 18, r: 4 };
+export const RINK = { x: 5, y: 7, w: 34, h: 18, r: 4 };
 function inRounded(x: number, y: number, rx: number, ry: number, w: number, h: number, r: number) {
   if (x < rx || y < ry || x >= rx + w || y >= ry + h) return false;
   const cx = Math.max(rx + r, Math.min(rx + w - r, x + 0.5));
@@ -265,7 +245,7 @@ function inRounded(x: number, y: number, rx: number, ry: number, w: number, h: n
 }
 function rink(): MapDef {
   const m = blank('rink', '아이스링크', 44, 30, 'snow');
-  m.outdoor = true; m.darkness = 0; m.music = 'outdoor'; m.background = SCENE_BACKGROUNDS.rink;
+  m.outdoor = true; m.darkness = 0.22; m.tint = '#4a3a7a'; m.music = 'outdoor';
   m.spawn = { x: 352, y: 452 };
   const R = RINK;
   for (let y = 0; y < m.h; y++)
@@ -278,9 +258,11 @@ function rink(): MapDef {
   for (let y = 0; y < m.h; y++)
     for (let x = 0; x < m.w; x++)
       if (m.tiles[y][x] === 'board' && (ice(x - 1, y) || ice(x + 1, y)) && !ice(x, y - 1) && !ice(x, y + 1)) m.tiles[y][x] = 'boardV';
-  // entry opening at the bottom centre
+  // openings in the boards: bottom centre and left side
   paint(m, 21, R.y + R.h, 2, 1, 'rinkice', false);
+  paint(m, R.x - 1, 15, 1, 2, 'rinkice', false);
   paint(m, 21, R.y + R.h + 1, 2, m.h - (R.y + R.h + 1), 'path');
+  paint(m, 1, 15, R.x - 2, 2, 'path');
   // lights over the rink
   for (let x = 40; x < 704; x += 128) P(m, 'lamp', x - 7, 40);
   for (let x = 34; x < 660; x += 57) P(m, 'stringLights', x, 50);
@@ -298,7 +280,8 @@ function rink(): MapDef {
   m.interacts.push({ x: 624, y: 468, r: 26, kind: 'coffee', label: '핫초코 받기', text: '☕ 마시멜로 듬뿍 핫초코를 받았어요' });
   P(m, 'snowman', 150, 430); P(m, 'gifts', 540, 446);
   m.portals.push({ x: 336, y: 470, w: 32, h: 10, to: 'town', tx: 384, ty: 526, dir: 'up' });
-  m.labels = [];
+  m.portals.push({ x: 0, y: 240, w: 8, h: 32, to: 'town', tx: 384, ty: 526, dir: 'up' });
+  m.labels.push({ x: 352, y: 4, text: '⛸ 아이스링크 · 얼음 위에서 Space Z X C V로 기술!' });
   return m;
 }
 
