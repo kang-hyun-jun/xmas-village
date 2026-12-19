@@ -257,7 +257,7 @@ export class Game {
   private onKeyUp = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
     this.keys.delete(k);
-    if (k === ' ') this.snowplay.spaceUp();
+    if (k === ' ') this.snowplay.spaceUp(this.map, this.me, this.others.values(), this.time);
   };
   private onBlur = () => this.keys.clear();
   clearKeys() {

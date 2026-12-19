@@ -1,5 +1,6 @@
 // Snow play in the town: roll snow with Space, a 10 s roll becomes a snowman, a shorter roll
-// becomes one snowball to throw (click), Space ×10 next to a snowman breaks it.
+// becomes one snowball. A short Space tap throws a snowball the way you face (or click to aim);
+// with no snowball, Space taps next to a snowman break it (10 hits).
 // Online, snowmen live on the server (docs/api.md "눈 놀이"); offline everything stays local.
 import type { Avatar } from './engine';
 import type { MapDef } from './maps';
@@ -14,6 +15,9 @@ export const SNOW = {
   meltShrink: 60,     // last s spent shrinking
   slowFor: 1.5,       // s at half speed after being hit
   throwRange: 160,    // px
+  tap: 0.25,          // s: Space released faster than this is a tap (throw), not a roll
+  tapRange: 128,      // px a tap throw flies with nobody to aim at
+  aimCone: 0.7,       // rad (~40°) around the facing direction where a tap auto-aims at a player
   throwSpeed: 240,    // px/s
   nearSnowman: 28,    // px
 };
@@ -50,6 +54,8 @@ export class SnowPlay {
   balls = 0;
   roll = 0;
   private needRelease = false;
+  private downAt = -1;     // performance time (s) of the current Space press
+  private usedPress = false; // this press already hit a snowman
   private slowUntil = 0;
   private hitUntil = new Map<string, number>(); // avatar id → splat visible until
   private rollingOf = new Map<string, number>(); // other players' ball sizes (s rolled)
@@ -80,11 +86,14 @@ export class SnowPlay {
     return k;
   }
 
-  /** Space pressed (not repeat). Returns true if it was used to hit a snowman. */
+  /** Space pressed (not repeat). With no snowball, next to a snowman it is a hit right away. */
   spaceDown(map: MapDef, me: Avatar) {
-    if (!this.active(map) || this.roll > 0) return false;
+    this.downAt = performance.now() / 1000;
+    this.usedPress = false;
+    if (!this.active(map) || this.roll > 0 || this.balls > 0) return false; // with snowballs a tap throws
     const s = this.nearest(me);
     if (!s) return false;
+    this.usedPress = true;
     if (this.online) {
       // the server counts hits; show this one right away but leave the break to its event
       s.hits = Math.min(SNOW.hitsToBreak - 1, s.hits + 1);
@@ -104,15 +113,22 @@ export class SnowPlay {
       this.toast('💥 눈사람이 부서졌어요');
     }
   }
-  /** Space released: a roll shorter than a snowman becomes one snowball. */
-  spaceUp() {
+  /** Space released: a tap throws; a longer roll (shorter than a snowman) becomes one snowball. */
+  spaceUp(map: MapDef, me: Avatar, others: Iterable<Avatar>, time: number) {
     this.needRelease = false;
+    const held = this.downAt < 0 ? Infinity : performance.now() / 1000 - this.downAt;
+    this.downAt = -1;
+    if (held < SNOW.tap && !this.usedPress && this.active(map)) {
+      if (this.roll > 0) { this.roll = 0; this.net.rolling?.(0); }
+      this.throwForward(map, me, others, time);
+      return;
+    }
     if (this.roll <= 0) return;
     if (this.roll < SNOW.minBall) this.toast('❄ 조금 더 굴려야 눈덩이가 생겨요 (1초 이상)');
     else if (this.balls >= SNOW.maxBalls) this.toast(`❄ 눈덩이가 가득 찼어요 (${SNOW.maxBalls}/${SNOW.maxBalls})`);
     else {
       this.balls++;
-      this.toast(`❄ 눈덩이 +1 (${this.balls}/${SNOW.maxBalls}) · 클릭해서 던지기`);
+      this.toast(`❄ 눈덩이 +1 (${this.balls}/${SNOW.maxBalls}) · Space 톡/클릭으로 던지기`);
     }
     this.roll = 0;
     this.net.rolling?.(0);
@@ -170,16 +186,34 @@ export class SnowPlay {
     this.snowmen = this.snowmen.filter((s) => time - s.born < SNOW.meltAfter);
     this.puffs = this.puffs.filter((p) => time - p.t0 < 0.6);
 
-    const near = this.active(map) && this.roll === 0 ? this.nearest(me) : null;
+    const near = this.active(map) && this.roll === 0 && this.balls === 0 ? this.nearest(me) : null;
     const hud: SnowHud = { balls: this.balls, roll: Math.round(this.roll * 10) / 10, snowmanHits: near ? near.hits : null };
     const key = JSON.stringify(hud);
     if (key !== this.lastHud) { this.lastHud = key; this.onHud(hud); }
   }
 
+  /** Space tap: throw the way we face, bending toward the nearest player in front. */
+  throwForward(map: MapDef, me: Avatar, others: Iterable<Avatar>, time: number) {
+    if (me.sit) return false;
+    const [dx, dy] = me.dir === 'left' ? [-1, 0] : me.dir === 'right' ? [1, 0] : me.dir === 'up' ? [0, -1] : [0, 1];
+    const face = Math.atan2(dy, dx);
+    let best: Avatar | null = null, bd: number = SNOW.throwRange;
+    for (const a of others) {
+      if (a.id === me.id) continue;
+      const d = Math.hypot(a.x - me.x, a.y - me.y);
+      if (d < 6 || d > bd) continue;
+      let off = Math.abs(Math.atan2(a.y - me.y, a.x - me.x) - face);
+      if (off > Math.PI) off = Math.PI * 2 - off;
+      if (off <= SNOW.aimCone) { bd = d; best = a; }
+    }
+    // throwAt aims at a body point 12 px above the feet
+    if (best) return this.throwAt(map, me, best.x, best.y - 12, time, true);
+    return this.throwAt(map, me, me.x + dx * SNOW.tapRange, me.y + dy * SNOW.tapRange - 12, time, true);
+  }
   /** Throw a stored snowball toward a world point. */
-  throwAt(map: MapDef, me: Avatar, wx: number, wy: number, time: number) {
+  throwAt(map: MapDef, me: Avatar, wx: number, wy: number, time: number, keepDir = false) {
     if (!this.active(map) || me.sit) return false;
-    if (this.balls <= 0) { this.toast('❄ 눈덩이가 없어요 · Space를 누른 채 눈밭을 걸어 모아요'); return false; }
+    if (this.balls <= 0) { this.toast('❄ 눈덩이가 없어요 · Space를 누른 채 눈밭을 1초 넘게 걸어 만들어요'); return false; }
     const sx = me.x, sy = me.y;
     let tx = wx, ty = wy + 12; // aim at the clicked spot as if it were a body (ground = +12)
     const d = Math.hypot(tx - sx, ty - sy);
@@ -188,7 +222,7 @@ export class SnowPlay {
     this.flying.push({ sx, sy, tx, ty, t0: time, dur: dist / SNOW.throwSpeed, by: me.id });
     this.balls--;
     this.net.thrown?.(Math.round(sx), Math.round(sy), Math.round(tx), Math.round(ty));
-    if (Math.abs(tx - sx) > Math.abs(ty - sy)) me.dir = tx < sx ? 'left' : 'right';
+    if (keepDir) { /* tap throw: keep facing */ } else if (Math.abs(tx - sx) > Math.abs(ty - sy)) me.dir = tx < sx ? 'left' : 'right';
     else me.dir = ty < sy ? 'up' : 'down';
     return true;
   }
@@ -267,7 +301,7 @@ export class SnowPlay {
         },
       });
     }
-    const balls: [Avatar, number][] = this.roll > 0 ? [[me, this.roll]] : [];
+    const balls: [Avatar, number][] = this.roll >= SNOW.tap ? [[me, this.roll]] : [];
     for (const [id, size] of this.rollingOf) {
       const a = others.get(id);
       if (a) balls.push([a, size]);

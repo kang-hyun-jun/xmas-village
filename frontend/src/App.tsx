@@ -333,7 +333,7 @@ export default function App() {
                 <li><kbd>E</kbd>(한글 <kbd>ㄷ</kbd>) 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
                 <li><kbd>Enter</kbd> 채팅 · <kbd>Esc</kbd> 닫기</li>
                 <li><kbd>1</kbd>~<kbd>6</kbd> 감정표현</li>
-                <li>마을 눈밭: <kbd>Space</kbd> 누른 채 걸으면 눈 굴리기 (10초면 눈사람) · 클릭으로 눈덩이 던지기 · 눈사람 옆에서 <kbd>Space</kbd> 10번 부수기</li>
+                <li>마을 눈밭: <kbd>Space</kbd> 누른 채 걸으면 눈 굴리기 (1초 넘게 굴리면 눈덩이 1개, 10초면 눈사람) · <kbd>Space</kbd> 톡: 보는 방향으로 던지기 (앞에 있는 사람 쪽으로 조준) · 클릭: 그곳으로 던지기 · 눈덩이가 없을 때 눈사람 옆에서 <kbd>Space</kbd> 10번: 부수기</li>
                 <li>아이스링크 얼음 위: <kbd>Space</kbd> 점프 · <kbd>Z</kbd> 회전 · <kbd>X</kbd> 비행기 · <kbd>C</kbd> 기지개 · <kbd>V</kbd> 백조</li>
               </ul>
               <div className="muted small">오두막 문으로 나가면 마을 광장의 소원 트리, 카페, 음악 감상 공간, 아이스링크로 갈 수 있어요. 카페 테이블에서 E를 누르면 앉아서 테이블 사람들끼리 대화해요.</div>
@@ -367,7 +367,7 @@ export default function App() {
               ) : snow.snowmanHits !== null ? (
                 <div className="muted small"><kbd>Space</kbd> 연타로 눈사람 부수기 ({snow.snowmanHits}/{SNOW.hitsToBreak})</div>
               ) : (
-                <div className="muted small"><kbd>Space</kbd> 누른 채 눈밭 걷기: 눈 굴리기 · 클릭: 던지기</div>
+                <div className="muted small"><kbd>Space</kbd> 누른 채 걷기: 눈 굴리기 · <kbd>Space</kbd> 톡 / 클릭: 던지기</div>
               )}
             </div>
           )}
