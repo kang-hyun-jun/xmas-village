@@ -39,7 +39,7 @@ public class TagSuggester {
 	private final RestClient http;
 
 	public TagSuggester(ObjectMapper mapper, @Value("${app.gemini.api-key:}") String apiKey,
-			@Value("${app.gemini.model:gemini-2.5-flash-lite}") String model,
+			@Value("${app.gemini.model:gemini-3.5-flash-lite}") String model,
 			@Value("${app.gemini.timeout-ms:8000}") int timeoutMs) {
 		this.mapper = mapper;
 		this.apiKey = apiKey == null ? "" : apiKey.strip();

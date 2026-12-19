@@ -32,5 +32,5 @@ app:
   gemini:
     # 성향 질문 답변으로 태그 추천 (POST /api/profile/suggest-tags). 키가 없으면 규칙 기반으로만 추천
     api-key: ${GEMINI_API_KEY:}
-    model: ${GEMINI_MODEL:gemini-2.5-flash-lite}
+    model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
     timeout-ms: 8000

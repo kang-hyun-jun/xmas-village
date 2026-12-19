@@ -79,7 +79,7 @@
 
 ### POST /api/profile/suggest-tags
 입장 전 성향 질문(질문은 프론트에 고정)에 대한 답을 보내면 태그 3~5개를 추천한다. 토큰 불필요.
-서버가 Gemini(`GEMINI_API_KEY`, 모델 `GEMINI_MODEL`, 기본 `gemini-2.5-flash-lite`)에게 답만 보내 태그 목록 안에서 고르게 한다.
+서버가 Gemini(`GEMINI_API_KEY`, 모델 `GEMINI_MODEL`, 기본 `gemini-3.5-flash-lite`)에게 답만 보내 태그 목록 안에서 고르게 한다.
 키가 없거나 8초 안에 답이 없거나 이상한 답이 오면, 선택지마다 붙여 보낸 `hints` 를 세어 추천한다 (`source: "rule"`).
 
 요청
