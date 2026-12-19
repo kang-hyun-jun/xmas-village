@@ -91,7 +91,7 @@ export function loadSheet(): Promise<void> {
       const im = new Image();
       im.onload = () => { img = im; res(); };
       im.onerror = () => rej(new Error('sprite sheet failed to load'));
-      im.src = '/sprites/xmas.png';
+      im.src = import.meta.env.BASE_URL + 'sprites/xmas.png';
     });
   return loading;
 }
