@@ -152,6 +152,13 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .vote-btn.on { border-color: #b8323a; }
 .vote-fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(245, 195, 59, 0.35); transition: width 0.3s; }
 .vote-label, .vote-count { position: relative; }
+.vote-btn:disabled { cursor: default; opacity: 0.8; }
+.vote-btn.win { border-color: #f5c33b; opacity: 1; }
+.topic-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.topic.empty .topic-modes { margin-top: 6px; }
+.topic-timer { margin-left: auto; font-size: 11px; font-weight: bold; color: #8e5a34; }
+.topic-timer.hurry { color: #b8323a; }
+.topic-timer.done { color: #6b4a36; font-weight: normal; }
 .vote-count { font-size: 10px; color: #8e5a34; }
 .table-chat .chat-list { height: 140px; }
 

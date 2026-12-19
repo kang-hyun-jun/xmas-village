@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { type SeatInfo, type TableChatMsg, type TableTopic } from '../../shared/types';
+import { type SeatInfo, type TableChatMsg, type TableMode, type TableTopic } from '../../shared/types';
 import { TOPIC_CAT_LABEL } from '../../shared/topics';
 import { PALETTES } from '../game/characters';
+import { serverNow } from '../game/net';
 
 interface Props {
   table: number;
@@ -9,7 +10,10 @@ interface Props {
   myId: string;
   messages: TableChatMsg[];
   topic: TableTopic | null;
+  /** player id of the table host (first to sit) */
+  hostId: string | null;
   myVote: 0 | 1 | null;
+  onMode(m: TableMode): void;
   onVote(c: 0 | 1): void;
   onSend(text: string): void;
   onLeave(): void;
@@ -17,7 +21,7 @@ interface Props {
 }
 
 /** Chat window shared only by the people sitting at the same cafe table. */
-export function TableChat({ table, seats, myId, messages, topic, myVote, onVote, onSend, onLeave, onFocusChange }: Props) {
+export function TableChat({ table, seats, myId, messages, topic, hostId, myVote, onMode, onVote, onSend, onLeave, onFocusChange }: Props) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -59,7 +63,7 @@ export function TableChat({ table, seats, myId, messages, topic, myVote, onVote,
             {s ? (
               <>
                 <span className="seat-dot" style={{ background: PALETTES[s.color]?.base }} />
-                <span className="seat-name">{s.name}{s.id === myId ? ' (나)' : ''}</span>
+                <span className="seat-name">{s.id === hostId ? '👑 ' : ''}{s.name}{s.id === myId ? ' (나)' : ''}</span>
               </>
             ) : (
               <span className="muted">빈 자리</span>
@@ -67,7 +71,7 @@ export function TableChat({ table, seats, myId, messages, topic, myVote, onVote,
           </div>
         ))}
       </div>
-      <TopicCard topic={topic} people={count} myVote={myVote} onVote={onVote} />
+      <TopicCard topic={topic} people={count} isHost={hostId === myId} hostName={seats.find((s) => s?.id === hostId)?.name} myVote={myVote} onMode={onMode} onVote={onVote} />
       <div className="chat-list" ref={list}>
         {messages.length === 0 && <div className="muted small">이 테이블에 앉은 사람끼리만 보이는 대화예요.</div>}
         {messages.map((m, i) =>
@@ -98,22 +102,51 @@ export function TableChat({ table, seats, myId, messages, topic, myVote, onVote,
   );
 }
 
-/** Shared conversation topic for the table, with a balance-game vote when it has two options. */
-function TopicCard({ topic, people, myVote, onVote }: { topic: TableTopic | null; people: number; myVote: 0 | 1 | null; onVote(c: 0 | 1): void }) {
+/** Host's choice between a balance game and a topic suggestion. */
+function ModeButtons({ again, onMode }: { again: boolean; onMode(m: TableMode): void }) {
+  return (
+    <div className="topic-modes">
+      <button className="btn small" onClick={() => onMode('balance')}>⚖️ {again ? '다른 ' : ''}밸런스 게임</button>
+      <button className="btn small" onClick={() => onMode('topic')}>🎁 {again ? '다른 ' : ''}주제 추천</button>
+    </div>
+  );
+}
+
+/** Shared conversation topic for the table. The host picks the kind; a balance game has a timed vote. */
+function TopicCard({ topic, people, isHost, hostName, myVote, onMode, onVote }: {
+  topic: TableTopic | null; people: number; isHost: boolean; hostName?: string; myVote: 0 | 1 | null; onMode(m: TableMode): void; onVote(c: 0 | 1): void;
+}) {
+  const [, tick] = useState(0);
+  const deadline = topic?.deadline ?? null;
+  const closed = !!topic?.closed;
+  useEffect(() => {
+    if (!deadline || closed) return;
+    const id = setInterval(() => tick((x) => x + 1), 250);
+    return () => clearInterval(id);
+  }, [deadline, closed]);
+
   const t = topic?.topic;
   if (!t) {
-    return (
+    if (people < 2) return <div className="topic empty">☕ 한 명 더 앉으면 대화를 시작할 수 있어요</div>;
+    return isHost ? (
       <div className="topic empty">
-        ☕ {people < 2 ? '한 명 더 앉으면 대화 주제가 도착해요' : '주제를 준비하고 있어요…'}
+        <div>👑 방장이에요! 어떻게 이야기할까요?</div>
+        <ModeButtons again={false} onMode={onMode} />
       </div>
+    ) : (
+      <div className="topic empty">☕ 방장{hostName ? ` ${hostName}님` : ''}이 대화 방식을 고르고 있어요…</div>
     );
   }
   const total = topic!.votes[0] + topic!.votes[1];
+  const left = deadline ? Math.max(0, Math.ceil((deadline - serverNow()) / 1000)) : 0;
+  const ended = closed || (!!deadline && left === 0);
+  const winner = ended && total > 0 && topic!.votes[0] !== topic!.votes[1] ? (topic!.votes[0] > topic!.votes[1] ? 0 : 1) : null;
   return (
     <div className="topic" key={t.id}>
       <div className="topic-head">
         <span className={`topic-cat cat-${t.cat}`}>{TOPIC_CAT_LABEL[t.cat]}</span>
         <span className="topic-depth" title={`깊이 ${t.depth}/3`}>{'●'.repeat(t.depth)}{'○'.repeat(3 - t.depth)}</span>
+        {t.options && deadline && <span className={ended ? 'topic-timer done' : left <= 5 ? 'topic-timer hurry' : 'topic-timer'}>{ended ? '투표 끝' : `⏱ ${left}초`}</span>}
       </div>
       <div className="topic-text">{t.text}</div>
       {t.options && (
@@ -121,16 +154,18 @@ function TopicCard({ topic, people, myVote, onVote }: { topic: TableTopic | null
           {t.options.map((o, i) => {
             const n = topic!.votes[i];
             const pct = total ? Math.round((n / total) * 100) : 0;
+            const cls = ['vote-btn', myVote === i ? 'on' : '', winner === i ? 'win' : ''].filter(Boolean).join(' ');
             return (
-              <button key={i} className={myVote === i ? 'vote-btn on' : 'vote-btn'} onClick={() => onVote(i as 0 | 1)}>
+              <button key={i} className={cls} disabled={ended} onClick={() => onVote(i as 0 | 1)}>
                 <span className="vote-fill" style={{ width: `${pct}%` }} />
-                <span className="vote-label">{o}</span>
+                <span className="vote-label">{winner === i ? '🏆 ' : ''}{o}</span>
                 <span className="vote-count">{n}표</span>
               </button>
             );
           })}
         </div>
       )}
+      {isHost && <ModeButtons again onMode={onMode} />}
     </div>
   );
 }

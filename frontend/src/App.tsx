@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TablesState, TableTopic, Trick } from '../shared/types';
+import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick } from '../shared/types';
 import { Game, TRICK_INFO, type NetLike } from './game/engine';
 import { JoinError, Net } from './game/net';
 import { audio } from './game/audio';
@@ -42,6 +42,7 @@ export default function App() {
   const [chatFocus, setChatFocus] = useState(false);
   const [table, setTableState] = useState<number | null>(null);
   const [tables, setTables] = useState<TablesState>({});
+  const [hosts, setHosts] = useState<TableHosts>({});
   const [tableMsgs, setTableMsgs] = useState<TableChatMsg[]>([]);
   const [topic, setTopic] = useState<TableTopic | null>(null);
   const [myVote, setMyVote] = useState<0 | 1 | null>(null);
@@ -136,6 +137,7 @@ export default function App() {
         // keep the locally chosen accessory for our own sprite (the server may not know it)
         startGame({ ...w.self, acc }, [], net);
         setTables({});
+        setHosts({});
         setTable(null);
         setChat([]);
       },
@@ -145,10 +147,12 @@ export default function App() {
           gameRef.current?.setTables(s.tables);
           setTables(s.tables);
         }
+        if (s.hosts) setHosts(s.hosts);
       },
       tableState: (d) => {
         gameRef.current?.setTableSeats(d.table, d.seats);
         setTables((prev) => ({ ...prev, [d.table]: d.seats }));
+        setHosts((prev) => ({ ...prev, [d.table]: d.host }));
       },
       tableTopic: (tp) => {
         if (tp.table !== tableRef.current) return;
@@ -165,6 +169,7 @@ export default function App() {
       move: (d) => gameRef.current?.moveOther(d),
       update: (d) => gameRef.current?.moveOther(d),
       emote: (id, e) => gameRef.current?.showEmote(id, e),
+      trick: (id, t) => gameRef.current?.showTrick(id, t),
       chat: (m) => {
         if (m.map !== mapRef.current?.id) return;
         if (!m.system) gameRef.current?.say(m.id, m.text);
@@ -256,6 +261,10 @@ export default function App() {
       setTableMsgs((c) => [...c, { table: tableRef.current!, id: g.me.id, name: g.me.name, color: g.me.color, text, ts: Date.now() }]);
     }
   };
+  const chooseMode = async (mode: TableMode) => {
+    const r = await netRef.current?.chooseMode(mode);
+    if (r && !r.ok) showToast(r.error ?? '고르지 못했어요');
+  };
   const vote = (c: 0 | 1) => {
     setMyVote(c);
     netRef.current?.vote(c);
@@ -337,7 +346,9 @@ export default function App() {
               myId={gameRef.current.me.id}
               messages={tableMsgs}
               topic={topic}
+              hostId={hosts[table] ?? null}
               myVote={myVote}
+              onMode={chooseMode}
               onVote={vote}
               onSend={sendTableChat}
               onLeave={leaveTable}

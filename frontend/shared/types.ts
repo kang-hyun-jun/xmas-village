@@ -77,13 +77,22 @@ export interface Topic {
   /** balance game: two choices to vote on */
   options?: [string, string];
 }
-/** Topic currently shown at a table (null topic = fewer than 2 people). */
+/** How the table host wants to talk: balance game (timed vote) or topic suggestions (no timer). */
+export type TableMode = 'balance' | 'topic';
+/** Topic currently shown at a table (null topic = fewer than 2 people, or the host hasn't picked a mode yet). */
 export interface TableTopic {
   table: number;
   topic: Topic | null;
   votes: [number, number];
   changedAt: number;
+  mode?: TableMode | null;
+  /** balance game: vote closes at this server time (ms) */
+  deadline?: number | null;
+  /** balance game: vote has closed */
+  closed?: boolean;
 }
+/** table number -> host player id (null = empty table) */
+export type TableHosts = Record<number, string | null>;
 export const TOPIC_COOLDOWN_MS = 20_000;
 export const TOPIC_IDLE_MS = 90_000;
 

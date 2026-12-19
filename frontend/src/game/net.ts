@@ -2,20 +2,21 @@
 // Backend messages are converted here into the client's own types, so the game and UI don't change.
 import type {
   Accessory, CharColor, ChatMsg, Emote, MapId, Ornament, OrnamentType, PlayerState, SeatInfo,
-  TableChatMsg, TablesState, TableTopic, Trick, Welcome,
+  TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick, Welcome,
 } from '../../shared/types';
 import { API_URL, WS_URL } from '../config';
 
 export interface NetHandlers {
   welcome(w: Welcome): void;
   /** room member list (whole list, me excluded); `tables` only in the cafe */
-  mapState(s: { players: PlayerState[]; tables?: TablesState }): void;
-  tableState(d: { table: number; seats: SeatInfo[] }): void;
+  mapState(s: { players: PlayerState[]; tables?: TablesState; hosts?: TableHosts }): void;
+  tableState(d: { table: number; seats: SeatInfo[]; host: string | null }): void;
   tableChat(m: TableChatMsg): void;
   tableTopic(t: TableTopic): void;
   move(d: Partial<PlayerState> & { id: string }): void;
   update(d: Partial<PlayerState> & { id: string }): void;
   emote(id: string, e: Emote): void;
+  trick(id: string, t: Trick): void;
   chat(m: ChatMsg): void;
   treeAdded(o: Ornament): void;
   online(n: number): void;
@@ -27,8 +28,8 @@ export interface NetHandlers {
 export let serverOffset = 0;
 export const serverNow = () => Date.now() + serverOffset;
 
-/** Zones the backend knows; other maps (the ice rink) are local-only for now. */
-const SERVER_ZONES: MapId[] = ['lodge', 'town', 'cafe', 'dj'];
+/** Zones the backend knows. */
+const SERVER_ZONES: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'rink'];
 export const SERVER_ACCESSORIES: Accessory[] = ['none', 'glasses', 'scarf'];
 const SPAWN = { zone: 'lodge' as MapId, x: 128, y: 136 };
 
@@ -173,11 +174,17 @@ export class Net {
           tables = {};
           for (const [k, seats] of Object.entries(m.tables as Record<string, (ApiSeat | null)[]>)) tables[Number(k)] = toSeats(seats);
         }
-        h.mapState({ players, tables });
+        let hosts: TableHosts | undefined;
+        if (m.tableHosts) {
+          hosts = {};
+          for (const [k, id] of Object.entries(m.tableHosts as Record<string, number | null>)) hosts[Number(k)] = id == null ? null : String(id);
+        }
+        h.mapState({ players, tables, hosts });
         break;
       }
       case 'player_moved': h.move({ id: String(m.userId), x: m.x, y: m.y, dir: m.dir, moving: m.moving, sit: m.sit }); break;
       case 'player_emote': h.emote(String(m.userId), m.emote); break;
+      case 'player_trick': h.trick(String(m.userId), m.trick); break;
       case 'player_updated': h.update({ id: String(m.userId), channel: m.channel }); break;
       case 'chat':
         h.chat({ id: m.userId != null ? String(m.userId) : '', name: m.nickname ?? '', color: m.avatar ?? 'snow', text: m.text, ts: Date.parse(m.sentAt) || Date.now(), map: this.zone, system: !!m.system });
@@ -188,13 +195,15 @@ export class Net {
         this.timeT0 = 0;
         break;
       }
-      case 'table_state': h.tableState({ table: m.table, seats: toSeats(m.seats) }); break;
+      case 'table_state': h.tableState({ table: m.table, seats: toSeats(m.seats), host: m.host == null ? null : String(m.host) }); break;
       case 'table_chat':
         h.tableChat({ table: m.table, id: m.userId != null ? String(m.userId) : '', name: m.nickname ?? '', color: m.avatar ?? 'snow', text: m.text, ts: Date.parse(m.sentAt) || Date.now(), system: !!m.system });
         break;
-      case 'table_topic': h.tableTopic({ table: m.table, topic: m.topic, votes: m.votes, changedAt: m.changedAt }); break;
+      case 'table_topic':
+        h.tableTopic({ table: m.table, topic: m.topic, votes: m.votes, changedAt: m.changedAt, mode: m.mode ?? null, deadline: m.deadline ?? null, closed: !!m.closed });
+        break;
       case 'table_sit_result':
-      case 'table_next_topic_result': {
+      case 'table_mode_result': {
         const cb = this.pending.get(m.type);
         this.pending.delete(m.type);
         cb?.(m);
@@ -226,7 +235,7 @@ export class Net {
       this.send({ type: 'join_zone', zone: map, x: Math.round(x), y: Math.round(y) });
       this.inZone = true;
     } else {
-      // not a backend zone (ice rink): leave the room so others don't see a frozen avatar
+      // not a backend zone: leave the room so others don't see a frozen avatar
       if (this.inZone) this.send({ type: 'leave_zone' });
       this.inZone = false;
     }
@@ -246,8 +255,7 @@ export class Net {
   }
   chat(text: string) { this.send({ type: 'chat', text }); }
   emote(e: Emote) { if (this.inZone) this.send({ type: 'emote', emote: e }); }
-  /** The backend has no trick event yet: tricks are shown only locally. */
-  trick(_t: Trick) {}
+  trick(t: Trick) { if (this.inZone) this.send({ type: 'trick', trick: t }); }
   channel(ch: number) { this.djChannel = ch; this.send({ type: 'dj_channel', channel: ch }); }
   get inServerZone() { return this.inZone; }
 
@@ -270,6 +278,12 @@ export class Net {
     return { ok: !!r.ok, seat: r.seat ?? undefined, error: r.error ?? undefined };
   }
   leaveTable() { this.send({ type: 'table_leave' }); }
+  /** Table host only: pick balance game / topic suggestions (picking again deals a new card). */
+  async chooseMode(mode: TableMode): Promise<{ ok: boolean; error?: string }> {
+    const r = await this.request({ type: 'table_mode', mode }, 'table_mode_result');
+    if (!r) return { ok: false, error: '응답이 없어요' };
+    return { ok: !!r.ok, error: r.error ?? undefined };
+  }
   vote(choice: 0 | 1) { this.send({ type: 'table_vote', choice }); }
   tableChat(text: string) { this.send({ type: 'table_chat', text }); }
 
