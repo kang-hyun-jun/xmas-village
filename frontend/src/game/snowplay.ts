@@ -1,14 +1,13 @@
 // Snow play in the town: roll snow with Space, a 10 s roll becomes a snowman, a shorter roll
-// becomes snowballs to throw (click), Space ×10 next to a snowman breaks it.
-// Local for now: everything is kept on this client. The `SnowNet` hooks are where the shared
-// (server) version plugs in once the backend has snow events.
+// becomes one snowball to throw (click), Space ×10 next to a snowman breaks it.
+// Online, snowmen live on the server (docs/api.md "눈 놀이"); offline everything stays local.
 import type { Avatar } from './engine';
 import type { MapDef } from './maps';
 import { prop, T } from './art';
 
 export const SNOW = {
   snowmanAfter: 10,   // s of rolling → snowman
-  perBall: 2,         // s of rolling per stored snowball
+  minBall: 1,         // s of rolling needed for a snowball (always just one per roll)
   maxBalls: 5,
   hitsToBreak: 10,
   meltAfter: 600,     // s → snowman melts
@@ -23,14 +22,24 @@ export interface Snowman { id: string; x: number; y: number; born: number; hits:
 interface Flying { sx: number; sy: number; tx: number; ty: number; t0: number; dur: number; by: string }
 interface Puff { x: number; y: number; t0: number; big: boolean }
 
-/** Hooks for the shared version (no-ops while snow play is local). */
+/** Server hooks. When `online()` is true the server owns snowmen (make/hit wait for its events). */
 export interface SnowNet {
+  online?(): boolean;
   rolling?(size: number): void;
-  snowmanMade?(s: Snowman): void;
+  snowmanMade?(x: number, y: number): void;
   snowmanHit?(id: string): void;
-  thrown?(tx: number, ty: number): void;
+  thrown?(x: number, y: number, tx: number, ty: number): void;
   hit?(target: string): void;
 }
+
+/** Snow events from the server, already converted (ids as strings, times in ms of server clock). */
+export type SnowEvent =
+  | { type: 'rolling'; id: string; size: number }
+  | { type: 'added'; by: string; snowman: { id: string; x: number; y: number; hits: number; age: number } }
+  | { type: 'state'; id: string; hits: number }
+  | { type: 'removed'; id: string; reason: 'broken' | 'melted' }
+  | { type: 'thrown'; id: string; x: number; y: number; tx: number; ty: number }
+  | { type: 'hit'; target: string; by: string };
 
 export interface SnowHud { balls: number; roll: number; snowmanHits: number | null }
 
@@ -43,11 +52,14 @@ export class SnowPlay {
   private needRelease = false;
   private slowUntil = 0;
   private hitUntil = new Map<string, number>(); // avatar id → splat visible until
+  private rollingOf = new Map<string, number>(); // other players' ball sizes (s rolled)
   private lastHud = '';
+  private meId = '';
 
   constructor(private onHud: (h: SnowHud) => void, private toast: (t: string) => void, public net: SnowNet = {}) {}
 
   private active(map: MapDef) { return map.id === 'town'; }
+  private get online() { return !!this.net.online?.(); }
   onSnow(map: MapDef, x: number, y: number) {
     return (map.tiles[Math.floor((y - 2) / T)]?.[Math.floor(x / T)] ?? '').startsWith('snow');
   }
@@ -73,13 +85,16 @@ export class SnowPlay {
     if (!this.active(map) || this.roll > 0) return false;
     const s = this.nearest(me);
     if (!s) return false;
-    this.hitSnowman(s.id);
-    this.net.snowmanHit?.(s.id);
+    if (this.online) {
+      // the server counts hits; show this one right away but leave the break to its event
+      s.hits = Math.min(SNOW.hitsToBreak - 1, s.hits + 1);
+      this.net.snowmanHit?.(s.id);
+    } else this.hitSnowman(s.id);
     this.needRelease = true; // a tap at a snowman is not the start of a roll
     return true;
   }
-  /** A snowman got hit (by us, or later by someone else via the server). */
-  hitSnowman(id: string, time = 0) {
+  /** Offline: a snowman got hit. */
+  private hitSnowman(id: string, time = 0) {
     const s = this.snowmen.find((v) => v.id === id);
     if (!s) return;
     s.hits++;
@@ -89,16 +104,16 @@ export class SnowPlay {
       this.toast('💥 눈사람이 부서졌어요');
     }
   }
-  /** Space released: a short roll becomes snowballs. */
+  /** Space released: a roll shorter than a snowman becomes one snowball. */
   spaceUp() {
     this.needRelease = false;
     if (this.roll <= 0) return;
-    const got = Math.floor(this.roll / SNOW.perBall);
-    const before = this.balls;
-    this.balls = Math.min(SNOW.maxBalls, this.balls + got);
-    if (got <= 0) this.toast('❄ 조금 더 굴려야 눈덩이가 생겨요 (2초에 1개)');
-    else if (this.balls === before) this.toast(`❄ 눈덩이가 가득 찼어요 (${SNOW.maxBalls}/${SNOW.maxBalls})`);
-    else this.toast(`❄ 눈덩이 +${this.balls - before} (${this.balls}/${SNOW.maxBalls}) · 클릭해서 던지기`);
+    if (this.roll < SNOW.minBall) this.toast('❄ 조금 더 굴려야 눈덩이가 생겨요 (1초 이상)');
+    else if (this.balls >= SNOW.maxBalls) this.toast(`❄ 눈덩이가 가득 찼어요 (${SNOW.maxBalls}/${SNOW.maxBalls})`);
+    else {
+      this.balls++;
+      this.toast(`❄ 눈덩이 +1 (${this.balls}/${SNOW.maxBalls}) · 클릭해서 던지기`);
+    }
     this.roll = 0;
     this.net.rolling?.(0);
   }
@@ -106,9 +121,11 @@ export class SnowPlay {
   private now = 0;
   update(dt: number, time: number, map: MapDef, me: Avatar, spaceHeld: boolean, others: Iterable<Avatar>) {
     this.now = time;
+    this.meId = me.id;
     if (!this.active(map)) {
       if (this.roll > 0) { this.roll = 0; this.net.rolling?.(0); }
       this.flying = [];
+      this.rollingOf.clear();
     } else {
       // rolling grows only while moving on snow with Space held
       if (spaceHeld && !this.needRelease && !me.sit && me.moving && this.onSnow(map, me.x, me.y)) {
@@ -116,27 +133,32 @@ export class SnowPlay {
         this.roll += dt;
         if (Math.floor(prev * 2) !== Math.floor(this.roll * 2)) this.net.rolling?.(this.roll);
         if (this.roll >= SNOW.snowmanAfter) {
-          const b = this.ballPos(me);
-          const s: Snowman = { id: `${me.id}-${Math.round(time * 1000)}`, x: Math.round(b.x), y: Math.round(b.y + this.ballR() - 1), born: time, hits: 0 };
-          this.snowmen.push(s);
-          this.net.snowmanMade?.(s);
-          this.toast('⛄ 눈사람을 만들었어요!');
+          const b = this.ballPos(me, this.ballR());
+          const x = Math.round(b.x), y = Math.round(b.y + this.ballR() - 1);
+          if (this.online) this.net.snowmanMade?.(x, y); // appears with the server's snowman_added
+          else {
+            this.snowmen.push({ id: `${me.id}-${Math.round(time * 1000)}`, x, y, born: time, hits: 0 });
+            this.toast('⛄ 눈사람을 만들었어요!');
+          }
           this.roll = 0;
           this.needRelease = true;
           this.net.rolling?.(0);
         }
       }
       // thrown snowballs
-      const list = [...others];
+      const list = [...others, me];
       this.flying = this.flying.filter((f) => {
         const p = Math.min(1, (time - f.t0) / f.dur);
         const gx = f.sx + (f.tx - f.sx) * p, gy = f.sy + (f.ty - f.sy) * p;
         for (const a of list) {
           if (a.id === f.by) continue;
           if (Math.hypot(a.x - gx, a.y - 10 - (gy - 12)) < 9) {
-            this.hitUntil.set(a.id, time + SNOW.slowFor);
             this.puffs.push({ x: a.x, y: a.y - 12, t0: time, big: false });
-            if (f.by === me.id) this.net.hit?.(a.id);
+            // only the thrower decides hits; everyone (us too) hears it back as player_hit
+            if (f.by === me.id) {
+              if (this.online) this.net.hit?.(a.id);
+              else this.hitUntil.set(a.id, time + SNOW.slowFor);
+            }
             return false;
           }
         }
@@ -165,21 +187,59 @@ export class SnowPlay {
     const dist = Math.max(8, Math.hypot(tx - sx, ty - sy));
     this.flying.push({ sx, sy, tx, ty, t0: time, dur: dist / SNOW.throwSpeed, by: me.id });
     this.balls--;
-    this.net.thrown?.(tx, ty);
+    this.net.thrown?.(Math.round(sx), Math.round(sy), Math.round(tx), Math.round(ty));
     if (Math.abs(tx - sx) > Math.abs(ty - sy)) me.dir = tx < sx ? 'left' : 'right';
     else me.dir = ty < sy ? 'up' : 'down';
     return true;
   }
-  /** We got hit (from the server later). */
-  hitMe(meId: string, time: number) {
-    this.slowUntil = time + SNOW.slowFor;
-    this.hitUntil.set(meId, time + SNOW.slowFor);
+  /** Event from the server. */
+  onServer(e: SnowEvent) {
+    const time = this.now;
+    switch (e.type) {
+      case 'rolling':
+        if (e.size > 0) this.rollingOf.set(e.id, e.size); else this.rollingOf.delete(e.id);
+        break;
+      case 'added': {
+        const s = e.snowman;
+        if (this.snowmen.some((v) => v.id === s.id)) break;
+        this.snowmen.push({ id: s.id, x: s.x, y: s.y, hits: s.hits, born: time - s.age / 1000 });
+        if (e.by === this.meId) this.toast('⛄ 눈사람을 만들었어요!');
+        break;
+      }
+      case 'state': {
+        const s = this.snowmen.find((v) => v.id === e.id);
+        if (s) s.hits = e.hits;
+        break;
+      }
+      case 'removed': {
+        const s = this.snowmen.find((v) => v.id === e.id);
+        if (!s) break;
+        this.snowmen = this.snowmen.filter((v) => v !== s);
+        if (e.reason === 'broken') this.puffs.push({ x: s.x, y: s.y - 10, t0: time, big: true });
+        break;
+      }
+      case 'thrown': {
+        const dist = Math.max(8, Math.hypot(e.tx - e.x, e.ty - e.y));
+        this.flying.push({ sx: e.x, sy: e.y, tx: e.tx, ty: e.ty, t0: time, dur: dist / SNOW.throwSpeed, by: e.id });
+        break;
+      }
+      case 'hit':
+        this.hitUntil.set(e.target, time + SNOW.slowFor);
+        if (e.target === this.meId) {
+          this.slowUntil = time + SNOW.slowFor;
+          this.toast('☃ 눈덩이에 맞았어요! 잠깐 느려져요');
+        }
+        break;
+    }
+  }
+  /** Whole snowman list of the town room (zone_state). `age` in ms. */
+  setSnowmen(list: { id: string; x: number; y: number; hits: number; age: number }[]) {
+    this.snowmen = list.map((s) => ({ id: s.id, x: s.x, y: s.y, hits: s.hits, born: this.now - s.age / 1000 }));
   }
 
   // ---------- drawing ----------
-  ballR() { return 2 + this.roll * 0.55; }
-  ballPos(me: Avatar) {
-    const r = this.ballR();
+  ballR(roll = this.roll) { return 2 + roll * 0.55; }
+  ballPos(me: Avatar, r: number) {
     switch (me.dir) {
       case 'left': return { x: me.x - 7 - r, y: me.y - r };
       case 'right': return { x: me.x + 7 + r, y: me.y - r };
@@ -188,7 +248,7 @@ export class SnowPlay {
     }
   }
   /** Y-sorted drawables: snowmen and the ball being rolled. */
-  sortables(ctx: CanvasRenderingContext2D, map: MapDef, me: Avatar, time: number): { y: number; draw: () => void }[] {
+  sortables(ctx: CanvasRenderingContext2D, map: MapDef, me: Avatar, time: number, others: Map<string, Avatar>): { y: number; draw: () => void }[] {
     if (!this.active(map)) return [];
     const out: { y: number; draw: () => void }[] = [];
     const def = prop('snowman');
@@ -207,9 +267,15 @@ export class SnowPlay {
         },
       });
     }
-    if (this.roll > 0) {
-      const b = this.ballPos(me), r = this.ballR();
-      out.push({ y: b.y + r, draw: () => this.drawBall(ctx, b.x, b.y, r, this.roll) });
+    const balls: [Avatar, number][] = this.roll > 0 ? [[me, this.roll]] : [];
+    for (const [id, size] of this.rollingOf) {
+      const a = others.get(id);
+      if (a) balls.push([a, size]);
+    }
+    for (const [a, size] of balls) {
+      const r = this.ballR(size), b = this.ballPos(a, r);
+      const spin = a === me ? this.roll : size + time; // others: keep it turning between updates
+      out.push({ y: b.y + r, draw: () => this.drawBall(ctx, b.x, b.y, r, spin) });
     }
     return out;
   }

@@ -585,7 +585,7 @@ export class Game {
     }
     const avatars = [this.me, ...this.others.values()];
     for (const a of avatars) list.push({ y: a.y + (a.sit ? 14 : 0), draw: () => this.drawAvatar(a) });
-    list.push(...this.snowplay.sortables(ctx, m, this.me, this.time));
+    list.push(...this.snowplay.sortables(ctx, m, this.me, this.time, this.others));
     list.sort((a, b) => a.y - b.y);
     for (const d of list) d.draw();
     if (m.id === 'town') this.snowplay.drawTop(ctx, this.time, avatars);

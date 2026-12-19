@@ -5,11 +5,14 @@ import type {
   TableChatMsg, TableHosts, TableMode, TablesState, TableTopic, Trick, Welcome,
 } from '../../shared/types';
 import { API_URL, WS_URL } from '../config';
+import type { SnowEvent } from './snowplay';
 
 export interface NetHandlers {
   welcome(w: Welcome): void;
   /** room member list (whole list, me excluded); `tables` only in the cafe */
-  mapState(s: { players: PlayerState[]; tables?: TablesState; hosts?: TableHosts }): void;
+  mapState(s: { players: PlayerState[]; tables?: TablesState; hosts?: TableHosts; snowmen?: SnowmanInfo[] }): void;
+  /** town snow play events */
+  snow(e: SnowEvent): void;
   tableState(d: { table: number; seats: SeatInfo[]; host: string | null }): void;
   tableChat(m: TableChatMsg): void;
   tableTopic(t: TableTopic): void;
@@ -24,6 +27,8 @@ export interface NetHandlers {
   error(message: string): void;
 }
 
+export interface SnowmanInfo { id: string; x: number; y: number; hits: number; age: number }
+
 /** Offset (ms) to add to Date.now() to get server time. Shared music clock uses this. */
 export let serverOffset = 0;
 export const serverNow = () => Date.now() + serverOffset;
@@ -36,6 +41,8 @@ const SPAWN = { zone: 'lodge' as MapId, x: 128, y: 136 };
 // ---- backend shapes ----
 interface ApiOrnament { id: number; kind: OrnamentType; text: string; nickname: string; avatar: CharColor; u: number; v: number; createdAt: string }
 interface ApiSeat { userId: number; nickname: string; avatar: CharColor }
+interface ApiSnowman { id: number; x: number; y: number; hits: number; createdAt: number }
+const toSnowman = (s: ApiSnowman): SnowmanInfo => ({ id: String(s.id), x: s.x, y: s.y, hits: s.hits, age: Math.max(0, serverNow() - s.createdAt) });
 interface ApiUser { userId: number; nickname: string; avatar: CharColor; acc: Accessory; x: number; y: number; dir: PlayerState['dir']; moving: boolean; sit: boolean; channel: number }
 type Msg = { type: string; [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -179,7 +186,8 @@ export class Net {
           hosts = {};
           for (const [k, id] of Object.entries(m.tableHosts as Record<string, number | null>)) hosts[Number(k)] = id == null ? null : String(id);
         }
-        h.mapState({ players, tables, hosts });
+        const snowmen = m.snowmen ? (m.snowmen as ApiSnowman[]).map(toSnowman) : undefined;
+        h.mapState({ players, tables, hosts, snowmen });
         break;
       }
       case 'player_moved': h.move({ id: String(m.userId), x: m.x, y: m.y, dir: m.dir, moving: m.moving, sit: m.sit }); break;
@@ -209,6 +217,12 @@ export class Net {
         cb?.(m);
         break;
       }
+      case 'player_rolling': h.snow({ type: 'rolling', id: String(m.userId), size: m.size }); break;
+      case 'snowman_added': h.snow({ type: 'added', by: String(m.userId), snowman: toSnowman(m.snowman) }); break;
+      case 'snowman_state': h.snow({ type: 'state', id: String(m.id), hits: m.hits }); break;
+      case 'snowman_removed': h.snow({ type: 'removed', id: String(m.id), reason: m.reason }); break;
+      case 'snow_thrown': h.snow({ type: 'thrown', id: String(m.userId), x: m.x, y: m.y, tx: m.tx, ty: m.ty }); break;
+      case 'player_hit': h.snow({ type: 'hit', target: String(m.userId), by: String(m.by) }); break;
       case 'ornament_added': h.treeAdded(toOrnament(m.ornament)); break;
       case 'error': h.error(m.message ?? '요청을 처리하지 못했어요'); break;
     }
@@ -256,6 +270,14 @@ export class Net {
   chat(text: string) { this.send({ type: 'chat', text }); }
   emote(e: Emote) { if (this.inZone) this.send({ type: 'emote', emote: e }); }
   trick(t: Trick) { if (this.inZone) this.send({ type: 'trick', trick: t }); }
+  // town snow play (only while in the town room)
+  private get inTown() { return this.inZone && this.zone === 'town' && this.connected; }
+  get snowOnline() { return this.inTown; }
+  snowRoll(size: number) { if (this.inTown) this.send({ type: 'snow_roll', size: Math.round(size * 10) / 10 }); }
+  snowmanMake(x: number, y: number) { if (this.inTown) this.send({ type: 'snowman_make', x, y }); }
+  snowmanHit(id: string) { if (this.inTown) this.send({ type: 'snowman_hit', id: Number(id) }); }
+  snowThrow(x: number, y: number, tx: number, ty: number) { if (this.inTown) this.send({ type: 'snow_throw', x, y, tx, ty }); }
+  snowHit(target: string) { if (this.inTown) this.send({ type: 'snow_hit', target: Number(target) }); }
   channel(ch: number) { this.djChannel = ch; this.send({ type: 'dj_channel', channel: ch }); }
   get inServerZone() { return this.inZone; }
 

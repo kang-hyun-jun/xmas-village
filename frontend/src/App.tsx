@@ -107,6 +107,16 @@ export default function App() {
         setChatFocus(false);
       },
     }, net);
+    if (net instanceof Net) {
+      game.snowplay.net = {
+        online: () => net.snowOnline,
+        rolling: (size) => net.snowRoll(size),
+        snowmanMade: (x, y) => net.snowmanMake(x, y),
+        snowmanHit: (id) => net.snowmanHit(id),
+        thrown: (x, y, tx, ty) => net.snowThrow(x, y, tx, ty),
+        hit: (target) => net.snowHit(target),
+      };
+    }
     try {
       game.setTree(treeRef.current);
       game.start(self);
@@ -151,7 +161,9 @@ export default function App() {
           setTables(s.tables);
         }
         if (s.hosts) setHosts(s.hosts);
+        if (s.snowmen) gameRef.current?.snowplay.setSnowmen(s.snowmen);
       },
+      snow: (e) => gameRef.current?.snowplay.onServer(e),
       tableState: (d) => {
         gameRef.current?.setTableSeats(d.table, d.seats);
         setTables((prev) => ({ ...prev, [d.table]: d.seats }));
@@ -349,7 +361,7 @@ export default function App() {
                 <div className="snow-roll">
                   <div className="snow-bar"><span style={{ width: `${Math.min(100, (snow.roll / SNOW.snowmanAfter) * 100)}%` }} /></div>
                   <div className="muted small">
-                    굴리는 중 {snow.roll.toFixed(1)}초 · 떼면 눈덩이 {Math.min(SNOW.maxBalls - snow.balls, Math.floor(snow.roll / SNOW.perBall))}개 · {SNOW.snowmanAfter}초면 눈사람
+                    굴리는 중 {snow.roll.toFixed(1)}초 · {snow.roll < SNOW.minBall ? '1초 넘게 굴리면 눈덩이 1개' : snow.balls >= SNOW.maxBalls ? '눈덩이 가득 참' : '떼면 눈덩이 1개'} · {SNOW.snowmanAfter}초면 눈사람
                   </div>
                 </div>
               ) : snow.snowmanHits !== null ? (
