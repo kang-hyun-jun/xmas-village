@@ -45,6 +45,19 @@ export default function App() {
   };
 
   const [phase, setPhase] = useState<'join' | 'play'>('join');
+  // welcome message shown in the middle of the screen while joining (at least INTRO_MS, then fades)
+  const [intro, setIntro] = useState<'in' | 'out' | null>(null);
+  const introUntil = useRef(0);
+  useEffect(() => {
+    if (phase !== 'play' || intro !== 'in') return;
+    const t1 = window.setTimeout(() => setIntro('out'), Math.max(0, introUntil.current - Date.now()));
+    return () => clearTimeout(t1);
+  }, [phase, intro]);
+  useEffect(() => {
+    if (intro !== 'out') return;
+    const t2 = window.setTimeout(() => setIntro(null), 700);
+    return () => clearTimeout(t2);
+  }, [intro]);
   const [connecting, setConnecting] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
@@ -165,6 +178,8 @@ export default function App() {
   const join = async (name: string, color: CharColor, acc: Accessory, tags: string[] = [], bio = '') => {
     myTagsRef.current = tags;
     myBioRef.current = bio;
+    introUntil.current = Date.now() + 3200;
+    setIntro('in');
     audio.init();
     setConnecting(true);
     // props are cut from the sprite sheet, so it must be loaded before the map is built
@@ -263,6 +278,7 @@ export default function App() {
         // e.g. invalid nickname or banned word: stay on the join screen
         setJoinError(err.message);
         setConnecting(false);
+        setIntro(null);
         return;
       }
       // unreachable: explore alone
@@ -400,6 +416,16 @@ export default function App() {
     <>
       <canvas ref={canvasRef} className="game" />
       {phase === 'join' && <JoinScreen onJoin={join} connecting={connecting} error={joinError} />}
+      {intro && (
+        <div className={intro === 'out' ? 'intro out' : 'intro'}>
+          <div className="intro-snow" />
+          <div className="intro-text">
+            <div className="intro-line1">여기 혼자 온 당신,</div>
+            <div className="intro-line2">우리 새로운 인연을 만나볼까요? 💌</div>
+            {phase === 'join' && joinError && <div className="intro-sub">{joinError}</div>}
+          </div>
+        </div>
+      )}
       {phase === 'play' && map && (
         <>
           <div className="hud-left">

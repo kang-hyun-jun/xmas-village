@@ -264,3 +264,15 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .guide-close2 { color: #4ee06a; font-weight: bold; }
 .guide-close1 { color: #b8f5a8; font-weight: bold; }
 .guide-btn { width: 100%; margin: 4px 0 8px; border: 2px solid #f5c33b; }
+
+/* ---------- welcome intro on join ---------- */
+.intro { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40, 30, 60, 0.92), rgba(10, 8, 20, 0.97)); animation: intro-in 0.6s ease-out; transition: opacity 0.7s ease; }
+.intro.out { opacity: 0; pointer-events: none; }
+.intro-text { text-align: center; color: #fff6e0; padding: 0 20px; }
+.intro-line1 { font-size: clamp(22px, 4vw, 34px); opacity: 0; animation: intro-rise 0.8s ease-out 0.2s forwards; }
+.intro-line2 { font-size: clamp(26px, 5vw, 44px); font-weight: bold; color: #ffd8e6; margin-top: 10px; text-shadow: 0 0 24px rgba(255, 140, 180, 0.55); opacity: 0; animation: intro-rise 0.8s ease-out 0.7s forwards; }
+.intro-sub { margin-top: 22px; font-size: 13px; color: #c9b8a0; }
+.intro-snow { position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(2px 2px at 20% 30%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 70% 20%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 40% 70%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 85% 60%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 10% 85%, #fff 50%, transparent 51%); background-size: 300px 300px; opacity: 0.6; animation: intro-fall 6s linear infinite; }
+@keyframes intro-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes intro-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes intro-fall { from { background-position: 0 0; } to { background-position: 0 300px; } }
