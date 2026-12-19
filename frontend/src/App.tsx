@@ -5,7 +5,7 @@ import { JoinError, Net } from './game/net';
 import { audio } from './game/audio';
 import { loadSheet } from './game/sheet';
 import { loadChars, loadEmoteArt, loadSkateArt } from './game/characters';
-import type { MapDef } from './game/maps';
+import { loadSceneArt, type MapDef } from './game/maps';
 import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
 import { DjPanel, OrnamentTip, RinkModal, TreePanel } from './ui/Panels';
@@ -123,7 +123,7 @@ export default function App() {
     audio.init();
     setConnecting(true);
     // props are cut from the sprite sheet, so it must be loaded before the map is built
-    await Promise.all([loadSheet(), loadChars(), loadSkateArt(), loadEmoteArt()]).catch((e) => console.error(e));
+    await Promise.all([loadSheet(), loadChars(), loadSkateArt(), loadEmoteArt(), loadSceneArt()]).catch((e) => console.error(e));
     const net = new Net({
       status: (on) => {
         setConnected(on);
