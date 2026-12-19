@@ -17,8 +17,12 @@ app:
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:3000}
   zones:
-    # 구역별 방 정원 (2단계에서 사용)
+    # 구역별 방 정원. 구역 목록도 이 키로 정해진다
     capacity:
       plaza: 20
       cafe: 4
       lounge: 6
+  moderation:
+    # 금칙어 목록 (공백 무시, 대소문자 무시 포함 검사). 필요하면 여기에 추가
+    banned-words:
+      - 바보
