@@ -1,0 +1,15 @@
+# 공통
+.DS_Store
+.idea/
+.vscode/
+.env
+.env.*
+application-local.yml
+# 프론트
+node_modules/
+dist/
+# 백엔드
+.gradle/
+build/
+out/
+*.class
