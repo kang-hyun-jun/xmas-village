@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TAG_GROUPS, TAGS_MAX, TAGS_MIN, type Accessory, type CharColor } from '../../shared/types';
+import { TAG_GROUPS, TAGS_MAX, type Accessory, type CharColor } from '../../shared/types';
 import { birdSprite, CHARACTERS, loadChars } from '../game/characters';
 import { GuideModal } from './Guide';
 import { TagQuizModal, type QuizResult } from './TagQuiz';
@@ -38,17 +38,18 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
   const [bio, setBio] = useState(() => (localStorage.getItem('bio') ?? '').slice(0, 40));
   const [tags, setTags] = useState<string[]>(() => {
     const all = TAG_GROUPS.flatMap((g) => g.tags);
-    try { return (JSON.parse(localStorage.getItem('tags') ?? '[]') as string[]).filter((t) => all.includes(t)).slice(0, TAGS_MAX); } catch { return []; }
+    // tags come only from the personality test; keep the last result (not tags picked by hand in older versions)
+    try { return (JSON.parse(localStorage.getItem('aiTags') ?? '[]') as string[]).filter((t) => all.includes(t)).slice(0, TAGS_MAX); } catch { return []; }
   });
-  const toggleTag = (t: string) =>
-    setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : cur.length >= TAGS_MAX ? cur : [...cur, t]));
-  const tagsOk = tags.length >= TAGS_MIN;
+  const tagsOk = tags.length > 0;
   // the guide opens by itself on the first visit
   const [guide, setGuide] = useState(() => !localStorage.getItem('guideSeen'));
   const closeGuide = () => { localStorage.setItem('guideSeen', '1'); setGuide(false); };
   const [quiz, setQuiz] = useState(false);
   const applyQuiz = (r: QuizResult) => {
-    setTags(r.tags.map((t) => t.tag).slice(0, TAGS_MAX));
+    const picked = r.tags.map((t) => t.tag).slice(0, TAGS_MAX);
+    setTags(picked);
+    localStorage.setItem('aiTags', JSON.stringify(picked));
     if (!bio.trim() && r.summary) setBio(r.summary.slice(0, 40));
     setQuiz(false);
   };
@@ -59,7 +60,6 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
     localStorage.setItem('color', color);
     localStorage.setItem('acc', acc);
     localStorage.setItem('bio', bio);
-    localStorage.setItem('tags', JSON.stringify(tags));
     onJoin(name.trim(), color, acc, tags, bio.trim());
   };
   return (
@@ -96,23 +96,19 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
         <div className="join-profile">
           <label>한 줄 소개 <span className="muted small">(선택)</span></label>
           <input value={bio} onChange={(e) => setBio(e.target.value)} maxLength={40} placeholder="예) 붕어빵은 팥파, 겨울엔 귤 한 박스" />
-          <label>나를 표현하는 태그 <span className={tagsOk ? 'muted small' : 'small tag-need'}>{tags.length}/{TAGS_MAX} · {TAGS_MIN}개 이상 골라 주세요</span></label>
-          <button type="button" className="btn quiz-btn" onClick={() => setQuiz(true)}>🔮 성향 테스트로 AI에게 태그 추천받기 <span className="muted small">(질문 8개 · 1분)</span></button>
-          <div className="tag-groups">
-            {TAG_GROUPS.map((g) => (
-              <div key={g.name} className="tag-group">
-                <span className="tag-group-name">{g.name}</span>
-                {g.tags.map((t) => (
-                  <button type="button" key={t} className={tags.includes(t) ? 'tag-pick on' : 'tag-pick'} onClick={() => toggleTag(t)}
-                    disabled={!tags.includes(t) && tags.length >= TAGS_MAX}>#{t}</button>
-                ))}
-              </div>
-            ))}
-          </div>
+          <label>나를 표현하는 태그 <span className={tagsOk ? 'muted small' : 'small tag-need'}>성향 테스트에 답하면 AI가 골라 줘요</span></label>
+          {tagsOk ? (
+            <div className="ai-tags">
+              <div className="tag-chips">{tags.map((t) => <span key={t} className="tag-chip common">#{t}</span>)}</div>
+              <button type="button" className="btn small" onClick={() => setQuiz(true)}>🔮 다시 하기</button>
+            </div>
+          ) : (
+            <button type="button" className="btn quiz-btn" onClick={() => setQuiz(true)}>🔮 성향 테스트로 AI에게 태그 받기 <span className="muted small">(질문 8개 · 1분)</span></button>
+          )}
           <div className="muted small">태그가 비슷한 사람은 이름이 초록색으로 보이고, 대화의 집에서 서로 대화를 신청할 수 있어요.</div>
         </div>
         {error && <div className="join-error">{error}</div>}
-        <button className="btn primary big" disabled={connecting || !tagsOk}>{connecting ? '연결 중…' : tagsOk ? '입장하기' : `태그를 ${TAGS_MIN - tags.length}개 더 골라 주세요`}</button>
+        <button className="btn primary big" disabled={connecting || !tagsOk}>{connecting ? '연결 중…' : tagsOk ? '입장하기' : '성향 테스트를 먼저 해 주세요'}</button>
         <div className="keys muted">이동 WASD·방향키 · 달리기 Shift · 상호작용 E · 채팅 Enter · 감정표현 1~6</div>
       </form>
       {guide && <GuideModal onClose={closeGuide} />}

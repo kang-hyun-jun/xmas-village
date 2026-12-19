@@ -68,7 +68,7 @@ export function TagQuizModal({ onApply, onClose }: { onApply(r: QuizResult): voi
       if (!res.ok) throw new Error(String(res.status));
       setResult(await res.json());
     } catch {
-      setError('분석하지 못했어요. 잠시 뒤 다시 해 보거나, 아래에서 태그를 직접 골라 주세요.');
+      setError('분석하지 못했어요. 서버가 깨어나는 중일 수 있으니 잠시 뒤 다시 분석해 주세요.');
     }
   };
   const choose = (i: number) => {
@@ -114,7 +114,7 @@ export function TagQuizModal({ onApply, onClose }: { onApply(r: QuizResult): voi
             <div>{error}</div>
             <div className="row-gap">
               <button type="button" className="btn" onClick={() => void analyze(picks)}>다시 분석</button>
-              <button type="button" className="btn" onClick={onClose}>직접 고를게요</button>
+              <button type="button" className="btn" onClick={onClose}>닫기</button>
             </div>
           </div>
         )}
@@ -127,7 +127,6 @@ export function TagQuizModal({ onApply, onClose }: { onApply(r: QuizResult): voi
                 <li key={t.tag}><span className="tag-chip common">#{t.tag}</span><span className="muted small">{t.reason}</span></li>
               ))}
             </ul>
-            <div className="muted small">적용한 뒤에도 입장 화면에서 태그를 빼거나 더할 수 있어요.</div>
             <div className="row-gap">
               <button type="button" className="btn" onClick={restart}>다시 하기</button>
               <button type="button" className="btn primary" onClick={() => onApply(result)}>이 태그로 할게요</button>
