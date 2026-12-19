@@ -29,3 +29,8 @@ app:
     # 금칙어 목록 (공백 무시, 대소문자 무시 포함 검사). 필요하면 여기에 추가
     banned-words:
       - 바보
+  gemini:
+    # 성향 질문 답변으로 태그 추천 (POST /api/profile/suggest-tags). 키가 없으면 규칙 기반으로만 추천
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-2.5-flash-lite}
+    timeout-ms: 8000

@@ -77,6 +77,28 @@
   - "접속 중" = WebSocket 이 연결되어 있거나, 입장(POST) 후 2분이 지나지 않음.
 - `token` 은 이후 REST(`Authorization: Bearer <token>`)와 WebSocket(`?token=`)에 사용한다.
 
+### POST /api/profile/suggest-tags
+입장 전 성향 질문(질문은 프론트에 고정)에 대한 답을 보내면 태그 3~5개를 추천한다. 토큰 불필요.
+서버가 Gemini(`GEMINI_API_KEY`, 모델 `GEMINI_MODEL`, 기본 `gemini-2.5-flash-lite`)에게 답만 보내 태그 목록 안에서 고르게 한다.
+키가 없거나 8초 안에 답이 없거나 이상한 답이 오면, 선택지마다 붙여 보낸 `hints` 를 세어 추천한다 (`source: "rule"`).
+
+요청
+```json
+{ "answers": [
+  { "question": "크리스마스 이브에 나는?", "answer": "이불 속 영화 정주행", "hints": ["영화", "집콕"] }
+] }
+```
+- answers 1~12개, question/answer 각 1~100자. hints 는 태그 목록 밖이면 무시.
+
+응답 200
+```json
+{ "tags": [ { "tag": "영화", "reason": "이불 속 영화 정주행을 골라서요" } ],
+  "summary": "조용한 밤을 사랑하는 영화 애호가",
+  "source": "ai" }
+```
+- tags 는 최대 5개 (보통 3개 이상). summary 는 AI 일 때만 있고 규칙 기반이면 null.
+- 에러: 400 `ANSWERS_INVALID`
+
 ### GET /api/ornaments
 트리 장식 목록 (방과 무관하게 전체 공유). 최신 400개를 오래된 순으로.
 
