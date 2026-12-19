@@ -121,7 +121,7 @@
 |---|---|---|
 | `lodge` | 벽난로 오두막 (스폰) | 20 |
 | `town` | 눈 덮인 마을 (가운데 트리 광장) | 20 |
-| `cafe` | 카페 | 4 |
+| `cafe` | 카페 (4인 테이블 5개) | 20 |
 | `dj` | DJ 라운지 | 6 |
 
 - 정원이 차도 거부하지 않는다. 같은 구역에서 번호가 가장 작은 빈자리 있는 방에 배정, 모두 차면 새 방(cafe 2, cafe 3 ...)을 만든다.
@@ -143,6 +143,11 @@
 | `emote` | `{ "type": "emote", "emote": "heart" }` | `sparkle`/`steam`/`note`/`sleep`/`heart`/`wow`. 3초에 4개까지 (넘으면 조용히 무시) |
 | `dj_channel` | `{ "type": "dj_channel", "channel": 2 }` | 0(없음)~3. `dj` 구역에 있을 때만 |
 | `time` | `{ "type": "time" }` | 서버 시계 맞추기. `time` 으로 응답 |
+| `table_sit` | `{ "type": "table_sit", "table": 2, "seat": 1 }` | 카페 테이블(1~5)에 앉기. `seat`(0~3)는 원하는 자리, 비어 있지 않거나 생략하면 빈 첫 자리. `table_sit_result` 로 응답 |
+| `table_leave` | `{ "type": "table_leave" }` | 테이블에서 일어나기. 카페를 나가거나 연결이 끊겨도 자동으로 일어남 |
+| `table_chat` | `{ "type": "table_chat", "text": "안녕하세요" }` | 같은 테이블 사람끼리만. 규칙은 `chat` 과 같음 (80자, 도배 방지 공유) |
+| `table_next_topic` | `{ "type": "table_next_topic" }` | 주제 바꾸기 (20초 쿨다운). `table_next_topic_result` 로 응답 |
+| `table_vote` | `{ "type": "table_vote", "choice": 0 }` | 밸런스 게임 투표 (0 또는 1). 다시 보내면 바뀜 |
 
 ### 서버 → 클라이언트
 
@@ -211,6 +216,55 @@ DJ 채널 변경 (같은 방 전원, 나 포함).
 { "type": "time", "serverTime": 1766610191234 }
 ```
 
+### 카페 테이블
+
+- 카페 방마다 4인 테이블 5개 (방이 나뉘면 방마다 따로).
+- 테이블에 2명 이상 앉으면 대화 주제 카드가 뜨고, 1명 이하가 되면 사라진다.
+- 주제는 대화가 10개 쌓일 때마다 깊어진다 (depth 1→3). 90초 동안 채팅/투표가 없으면 새 주제로 바뀐다.
+- 카페에 들어오면 `zone_state.tables` 로 모든 테이블 자리 상태를 받는다.
+
+#### table_sit_result
+`table_sit` 에 대한 응답 (나에게만).
+```json
+{ "type": "table_sit_result", "ok": true, "table": 2, "seat": 1, "error": null }
+{ "type": "table_sit_result", "ok": false, "table": 2, "seat": null, "error": "자리가 꽉 찼어요 (4/4)" }
+```
+error 예: `"카페 안에서만 앉을 수 있어요"`, `"없는 테이블이에요"`, `"자리가 꽉 찼어요 (4/4)"`
+
+#### table_state
+누가 앉거나 일어나면 같은 카페 방 전원에게. `seats` 는 4칸, 빈자리는 `null`.
+```json
+{ "type": "table_state", "table": 2,
+  "seats": [ null, { "userId": 12, "nickname": "산타#2", "avatar": "blue" }, null, null ] }
+```
+카페의 `zone_state` 에는 전체 테이블이 들어 있다:
+```json
+"tables": { "1": [null, null, null, null], "2": [null, { "userId": 12, "nickname": "산타#2", "avatar": "blue" }, null, null], "3": [...], "4": [...], "5": [...] }
+```
+
+#### table_chat
+같은 테이블 사람들에게. 앉기/일어나기/주제 변경 안내는 `system: true`.
+```json
+{ "type": "table_chat", "table": 2, "userId": 12, "nickname": "산타#2", "avatar": "blue",
+  "text": "저는 핫초코요", "system": false, "sentAt": "2026-12-24T21:10:02Z" }
+{ "type": "table_chat", "table": 2, "system": true, "text": "🎁 대화 주제가 도착했어요", "sentAt": "2026-12-24T21:10:05Z" }
+```
+
+#### table_topic
+주제가 바뀌거나, 투표가 바뀌거나, 내가 주제가 있는 테이블에 앉을 때. 1명 이하가 되면 `topic: null`.
+```json
+{ "type": "table_topic", "table": 2,
+  "topic": { "id": "t47", "cat": "balance", "depth": 1, "text": "겨울 데이트라면?", "options": ["눈사람 만들기", "썰매 타기"] },
+  "votes": [1, 0], "changedAt": 1766610191000 }
+```
+- `cat`: `ice`(가벼운 첫인사) | `year`(연말 돌아보기) | `xmas`(크리스마스 취향) | `goal`(내년 목표) | `balance`(밸런스 게임)
+- `options` 는 밸런스 게임일 때만 있다. `votes` 는 [0번 표 수, 1번 표 수].
+
+#### table_next_topic_result
+```json
+{ "type": "table_next_topic_result", "ok": false, "error": "12초 뒤에 바꿀 수 있어요" }
+```
+
 #### ornament_added
 누군가 장식을 달면 모든 접속자에게 (방과 무관).
 ```json
@@ -227,6 +281,7 @@ DJ 채널 변경 (같은 방 전원, 나 포함).
 | `INVALID_MESSAGE` | JSON 형식 오류 / 알 수 없는 type |
 | `INVALID_ZONE` | 없는 zone |
 | `NOT_IN_ZONE` | 방에 들어가지 않은 상태에서 chat |
+| `NOT_AT_TABLE` | 테이블에 앉지 않은 상태에서 table_chat |
 | `CHAT_TOO_LONG` | 80자 초과 |
 | `CHAT_TOO_FAST` | 도배 방지 |
 | `BANNED_WORD` | 금칙어 |
@@ -254,5 +309,13 @@ DJ 채널 변경 (같은 방 전원, 나 포함).
 | `on('tree:added')` | `ornament_added` (`type` → `kind`, `message` → `text`, `name` → `nickname`) |
 | `emit('time', ack)` | `time` → `time` |
 | `on('online')` | `online` (`count`) |
+| `welcome` / `mapState` 의 `tables` | 카페 `zone_state.tables` |
+| `emit('table:sit', {table, seat}, ack)` | `table_sit {table, seat}` → `table_sit_result` |
+| `emit('table:leave')` | `table_leave` |
+| `emit('table:chat', text)` / `on('table:chat')` | `table_chat {text}` / `table_chat` |
+| `emit('table:nextTopic', ack)` | `table_next_topic` → `table_next_topic_result` |
+| `emit('table:vote', choice)` | `table_vote {choice}` |
+| `on('table:state')` | `table_state` (seat 의 `id`/`name`/`color` → `userId`/`nickname`/`avatar`) |
+| `on('table:topic')` | `table_topic` (같은 형식) |
 | 닉네임 최대 12자 | **최대 8자** (입력창 maxLength 변경 필요) |
 | 플레이어 `id` (문자열 소켓 id) | `userId` (숫자) |
