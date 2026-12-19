@@ -2,7 +2,7 @@ import type { Dir, Emote, MapId, Ornament, PlayerState, SeatInfo, TablesState, T
 import { EMOTES } from '../../shared/types';
 import { prop, tileSprite, T, type Light, type PropDef } from './art';
 import { birdSprite, emoteSprite, hasSkateArt, ornamentSprite, skateSprite, trickFrame, CHAR_W, CHAR_H, SKATE_ART, SKATE_OFF, type SkatePose } from './characters';
-import { MAPS, tileSolid, type Interact, type MapDef, type PropInst } from './maps';
+import { MAPS, sceneImage, tileSolid, type Interact, type MapDef, type PropInst } from './maps';
 
 export interface Avatar extends PlayerState {
   tx: number;
@@ -497,11 +497,16 @@ export class Game {
     ctx.setTransform(S, 0, 0, S, ox, oy);
     const m = this.map;
 
-    // tiles
-    const tx0 = Math.max(0, Math.floor(this.cam.x / T)), ty0 = Math.max(0, Math.floor(this.cam.y / T));
-    const tx1 = Math.min(m.w - 1, Math.ceil((this.cam.x + this.viewW()) / T)), ty1 = Math.min(m.h - 1, Math.ceil((this.cam.y + this.viewH()) / T));
-    for (let y = ty0; y <= ty1; y++)
-      for (let x = tx0; x <= tx1; x++) ctx.drawImage(tileSprite(m.tiles[y][x], (x * 7 + y * 13) ^ (x * y)), x * T, y * T);
+    // Only the rink uses the supplied full-scene illustration; other maps remain tile-rendered.
+    const background = sceneImage(m.background);
+    if (background) {
+      ctx.drawImage(background, 0, 0, m.w * T, m.h * T);
+    } else {
+      const tx0 = Math.max(0, Math.floor(this.cam.x / T)), ty0 = Math.max(0, Math.floor(this.cam.y / T));
+      const tx1 = Math.min(m.w - 1, Math.ceil((this.cam.x + this.viewW()) / T)), ty1 = Math.min(m.h - 1, Math.ceil((this.cam.y + this.viewH()) / T));
+      for (let y = ty0; y <= ty1; y++)
+        for (let x = tx0; x <= tx1; x++) ctx.drawImage(tileSprite(m.tiles[y][x], (x * 7 + y * 13) ^ (x * y)), x * T, y * T);
+    }
     if (m.dance) {
       const cols = ['#ff5fd2', '#5ff4ff', '#ffd866', '#8a5cff', '#7dff8a'];
       for (let y = m.dance.y; y < m.dance.y + m.dance.h; y++)
@@ -533,6 +538,7 @@ export class Game {
     // ground shadows under props
     ctx.fillStyle = 'rgba(30,24,60,0.22)';
     for (const p of this.placed) {
+      if (background) break;
       const sh = p.def.shadow;
       if (!sh) continue;
       ctx.beginPath();
@@ -541,12 +547,13 @@ export class Game {
     }
     // floor props
     const frameOf = (d: PropDef) => d.frames[d.fps ? Math.floor(this.time * d.fps) % d.frames.length : 0];
-    for (const p of this.placed) if (p.def.layer === 'floor') ctx.drawImage(frameOf(p.def), p.inst.x, p.inst.y, p.def.w, p.def.h);
+    if (!background) for (const p of this.placed) if (p.def.layer === 'floor') ctx.drawImage(frameOf(p.def), p.inst.x, p.inst.y, p.def.w, p.def.h);
 
     // y-sorted entities
     type D = { y: number; draw: () => void };
     const list: D[] = [];
     for (const p of this.placed) {
+      if (background) break;
       if (p.def.layer === 'floor') continue;
       list.push({
         y: p.inst.y + (p.def.sortY ?? p.def.h),
@@ -580,7 +587,7 @@ export class Game {
     }
 
     // screen-space overlays
-    for (const l of m.labels) this.drawBanner(l.text, ox + l.x * S, oy + l.y * S);
+    if (!background) for (const l of m.labels) this.drawBanner(l.text, ox + l.x * S, oy + l.y * S);
     for (const a of avatars) this.drawAvatarOverlay(a, ox, oy);
     this.updateHover(ox, oy);
 

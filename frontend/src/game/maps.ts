@@ -31,8 +31,25 @@ export interface MapDef {
   darkness: number;
   tint: string;
   music: string;
+  /** Optional full-scene illustration; the tile map still controls movement and collision. */
+  background?: string;
   dance?: { x: number; y: number; w: number; h: number }; // tile rect
 }
+
+const sceneImages = new Map<string, HTMLImageElement>();
+let rinkArtLoading: Promise<void> | null = null;
+export function loadRinkArt(): Promise<void> {
+  if (!rinkArtLoading) {
+    rinkArtLoading = new Promise<void>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => { sceneImages.set('maps/rink.webp', img); resolve(); };
+      img.onerror = () => reject(new Error('rink art failed to load'));
+      img.src = import.meta.env.BASE_URL + 'maps/rink.webp';
+    });
+  }
+  return rinkArtLoading;
+}
+export function sceneImage(path?: string) { return path ? sceneImages.get(path) ?? null : null; }
 
 function blank(id: MapId, name: string, w: number, h: number, fill: string): MapDef {
   return {
@@ -236,7 +253,7 @@ function cafe(): MapDef {
 
 // ---------------- Ice rink ----------------
 /** Inner ice area (tiles) and its rounded-corner radius. */
-export const RINK = { x: 5, y: 7, w: 34, h: 18, r: 4 };
+export const RINK = { x: 1, y: 6, w: 42, h: 18, r: 4 };
 function inRounded(x: number, y: number, rx: number, ry: number, w: number, h: number, r: number) {
   if (x < rx || y < ry || x >= rx + w || y >= ry + h) return false;
   const cx = Math.max(rx + r, Math.min(rx + w - r, x + 0.5));
@@ -245,7 +262,7 @@ function inRounded(x: number, y: number, rx: number, ry: number, w: number, h: n
 }
 function rink(): MapDef {
   const m = blank('rink', '아이스링크', 44, 30, 'snow');
-  m.outdoor = true; m.darkness = 0.22; m.tint = '#4a3a7a'; m.music = 'outdoor';
+  m.outdoor = true; m.darkness = 0; m.music = 'outdoor'; m.background = 'maps/rink.webp';
   m.spawn = { x: 352, y: 452 };
   const R = RINK;
   for (let y = 0; y < m.h; y++)
