@@ -231,9 +231,12 @@ export default function App() {
         setPanel((p) => (p === 'players' ? null : p));
         showToast(`💌 ${m.partner.name}님과 대화하기로 했어요! 화살표를 따라 대화의 집으로 가요`);
       },
-      talkEnded: (name) => {
+      talkEnded: (name, reason) => {
         setPartner(null);
-        showToast(`👋 ${name || '상대'}님과의 대화가 끝났어요`);
+        setPendingTo(null);
+        showToast(reason === 'finished'
+          ? `💌 ${name || '상대'}님과의 대화를 마쳤어요. 대화의 집에서 새 상대를 골라 보세요`
+          : `👋 ${name || '상대'}님과의 대화가 끝났어요`);
       },
       houseTopic: (t) => setHouseTopic(t),
     });

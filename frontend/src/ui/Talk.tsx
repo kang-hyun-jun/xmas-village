@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CLOSE_COLORS, closeness, type MapId, type Profile } from '../../shared/types';
 import { serverNow } from '../game/net';
 import { BirdPreview } from './JoinScreen';
@@ -130,13 +131,18 @@ export function HousePanel({ partner, myTags, topic, onTopic }: {
         {common.map((t) => <button key={t} className="btn small tag-btn" onClick={() => onTopic(t)}>#{t}</button>)}
         <button className="btn small" onClick={() => onTopic('')}>🎲 아무 주제</button>
       </div>
-      {topic ? (
-        <div className="topic house-topic" key={topic.text}>
-          <div className="topic-head"><span className="topic-cat">#{topic.tag}</span><span className="muted small">{topic.by}님이 골랐어요</span></div>
-          <div className="topic-text">{topic.text}</div>
-        </div>
-      ) : (
-        <div className="topic empty">☕ 태그 버튼을 누르면 두 사람에게 같은 질문이 떠요</div>
+      {createPortal(
+        <div className="topic-stage">
+          {topic ? (
+            <div className="topic house-topic" key={topic.text}>
+              <div className="topic-head"><span className="topic-cat">#{topic.tag}</span><span className="muted small">{topic.by}님이 골랐어요</span></div>
+              <div className="topic-text">{topic.text}</div>
+            </div>
+          ) : (
+            <div className="topic empty">☕ 오른쪽의 태그 버튼을 누르면 두 사람에게 같은 질문이 떠요</div>
+          )}
+        </div>,
+        document.body,
       )}
     </div>
   );

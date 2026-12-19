@@ -214,8 +214,24 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .talk-request { width: min(380px, 92vw); display: flex; flex-direction: column; gap: 10px; border-color: #ff6b8a; }
 .talk-from { display: flex; gap: 12px; align-items: center; }
 .talk-actions { display: flex; gap: 8px; justify-content: flex-end; }
-.house-panel { position: fixed; right: 12px; top: 64px; width: 320px; z-index: 6; display: flex; flex-direction: column; gap: 8px; border-color: #ff9ab0; background: rgba(46, 26, 36, 0.95); }
+.house-panel { position: fixed; right: 12px; bottom: 12px; width: 320px; z-index: 6; display: flex; flex-direction: column; gap: 8px; border-color: #ff9ab0; background: rgba(46, 26, 36, 0.95); }
 .house-label { font-size: 12px; color: #ffd0dc; }
 .house-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag-btn { border-color: #4ee06a; }
-@media (max-width: 700px) { .house-panel { width: calc(100vw - 24px); top: 56px; } }
+@media (max-width: 700px) { .house-panel { width: calc(100vw - 24px); bottom: 290px; } }
+
+/* ---------- topic / balance card: big, top centre ---------- */
+.topic-stage { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); z-index: 7; pointer-events: none; }
+.topic-stage > * { pointer-events: auto; }
+.topic-stage .topic { padding: 16px 20px; gap: 12px; border-width: 3px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 0 40px rgba(255, 220, 150, 0.25); }
+.topic-stage .topic.empty { font-size: 15px; text-align: center; background: rgba(30, 20, 16, 0.88); }
+.topic-stage .topic-text { font-size: 22px; line-height: 1.45; text-align: center; font-weight: bold; }
+.topic-stage .topic-cat { font-size: 13px; padding: 3px 10px; }
+.topic-stage .topic-depth { font-size: 12px; }
+.topic-stage .topic-timer { font-size: 16px; }
+.topic-stage .vote { gap: 10px; }
+.topic-stage .vote-btn { padding: 12px 8px; font-size: 17px; border-width: 3px; }
+.topic-stage .vote-count { font-size: 13px; }
+.topic-stage .topic-modes .btn { font-size: 14px; padding: 8px 10px; }
+.topic-stage .topic.empty .topic-modes { margin-top: 10px; }
+@media (max-width: 700px) { .topic-stage { top: 52px; } .topic-stage .topic-text { font-size: 18px; } }

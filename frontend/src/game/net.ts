@@ -28,7 +28,8 @@ export interface NetHandlers {
   talkDeclined(name: string): void;
   /** a talk request was accepted: both of us got a house */
   talkMatched(m: { house: number; partner: Profile }): void;
-  talkEnded(name: string): void;
+  /** reason 'finished': both had been in the house and one walked out */
+  talkEnded(name: string, reason?: string): void;
   houseTopic(t: { tag: string; text: string; by: string }): void;
   status(connected: boolean): void;
   error(message: string): void;
@@ -205,7 +206,7 @@ export class Net {
       case 'talk_request': h.talkRequest({ requestId: m.requestId, from: toProfile(m.from), expiresAt: m.expiresAt }); break;
       case 'talk_declined': h.talkDeclined(m.nickname ?? ''); break;
       case 'talk_matched': h.talkMatched({ house: m.house, partner: toProfile(m.partner) }); break;
-      case 'talk_ended': h.talkEnded(m.nickname ?? ''); break;
+      case 'talk_ended': h.talkEnded(m.nickname ?? '', m.reason); break;
       case 'house_topic': h.houseTopic({ tag: m.tag, text: m.text, by: m.nickname ?? '' }); break;
       case 'player_updated': h.update({ id: String(m.userId), channel: m.channel }); break;
       case 'chat':

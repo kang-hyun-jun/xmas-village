@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { type SeatInfo, type TableChatMsg, type TableMode, type TableTopic } from '../../shared/types';
 import { TOPIC_CAT_LABEL } from '../../shared/topics';
 import { PALETTES } from '../game/characters';
@@ -71,7 +72,12 @@ export function TableChat({ table, seats, myId, messages, topic, hostId, myVote,
           </div>
         ))}
       </div>
-      <TopicCard topic={topic} people={count} isHost={hostId === myId} hostName={seats.find((s) => s?.id === hostId)?.name} myVote={myVote} onMode={onMode} onVote={onVote} />
+      {createPortal(
+        <div className="topic-stage">
+          <TopicCard topic={topic} people={count} isHost={hostId === myId} hostName={seats.find((s) => s?.id === hostId)?.name} myVote={myVote} onMode={onMode} onVote={onVote} />
+        </div>,
+        document.body,
+      )}
       <div className="chat-list" ref={list}>
         {messages.length === 0 && <div className="muted small">이 테이블에 앉은 사람끼리만 보이는 대화예요.</div>}
         {messages.map((m, i) =>
