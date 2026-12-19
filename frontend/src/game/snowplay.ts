@@ -128,7 +128,7 @@ export class SnowPlay {
     else if (this.balls >= SNOW.maxBalls) this.toast(`❄ 눈덩이가 가득 찼어요 (${SNOW.maxBalls}/${SNOW.maxBalls})`);
     else {
       this.balls++;
-      this.toast(`❄ 눈덩이 +1 (${this.balls}/${SNOW.maxBalls}) · Space 톡/클릭으로 던지기`);
+      this.toast(`❄ 눈덩이 +1 (${this.balls}/${SNOW.maxBalls}) · Space 톡으로 던지기`);
     }
     this.roll = 0;
     this.net.rolling?.(0);

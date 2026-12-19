@@ -147,3 +147,65 @@ export function HousePanel({ partner, myTags, topic, onTopic }: {
     </div>
   );
 }
+
+/** Another player's profile, opened by clicking them in the world. */
+export function ProfileModal({ profile, myTags, partner, pendingTo, onRequest, onEnterHouse, onClose }: {
+  profile: Profile | null; myTags: string[]; partner: Profile | null; pendingTo: string | null;
+  onRequest(p: Profile): void; onEnterHouse(): void; onClose(): void;
+}) {
+  const c = profile ? closeness(myTags, profile.tags) : null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="panel modal profile-modal">
+        <div className="modal-head">
+          <span className="pill">🪪 프로필</span>
+          <button className="icon-btn" onClick={onClose}>✕</button>
+        </div>
+        {!profile || !c ? (
+          <div className="muted">불러오는 중…</div>
+        ) : (
+          <>
+            <div className="profile-top">
+              <BirdPreview color={profile.color} acc={profile.acc} size={56} />
+              <div>
+                <div className="player-name big" style={{ color: CLOSE_COLORS[c.level] === '#ffffff' ? undefined : CLOSE_COLORS[c.level] }}>{profile.name}</div>
+                <div className="muted small">{profile.map ? `지금 ${PLACE[profile.map]}에 있어요` : ''}</div>
+              </div>
+            </div>
+            <div className="close-label">{c.level > 0 ? `${CLOSE_LABEL[c.level]} · 겹치는 태그 ${c.common.length}개` : '겹치는 태그가 없어요 · 새로운 취향을 들어 볼 기회!'}</div>
+            <div className="player-bio">{profile.bio ? `“${profile.bio}”` : <span className="muted">한 줄 소개가 없어요</span>}</div>
+            <TagChips tags={profile.tags} mine={myTags} />
+            {partner?.id === profile.id ? (
+              <button className="btn primary" onClick={onEnterHouse}>💌 대화의 집으로 들어가기</button>
+            ) : (
+              <button className="btn primary" disabled={!!pendingTo || !!partner} onClick={() => onRequest(profile)}>
+                {pendingTo === profile.id ? '답을 기다리는 중…' : partner ? `${partner.name}님과 대화 중이에요` : '💌 대화 신청'}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** My own profile, bottom right (hidden while a panel uses that corner). */
+export function MyProfileCard({ me }: { me: Profile }) {
+  return (
+    <div className="panel my-profile">
+      <div className="profile-top">
+        <BirdPreview color={me.color} acc={me.acc} size={36} />
+        <div className="my-profile-text">
+          <div className="player-name">{me.name} <span className="muted small">· 내 프로필</span></div>
+          {me.bio && <div className="player-bio small">“{me.bio}”</div>}
+        </div>
+      </div>
+      <TagChips tags={me.tags} mine={me.tags} />
+    </div>
+  );
+}

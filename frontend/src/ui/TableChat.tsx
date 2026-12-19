@@ -163,14 +163,16 @@ function TopicCard({ topic, people, isHost, hostName, myVote, onMode, onVote }: 
             const cls = ['vote-btn', myVote === i ? 'on' : '', winner === i ? 'win' : ''].filter(Boolean).join(' ');
             return (
               <button key={i} className={cls} disabled={ended} onClick={() => onVote(i as 0 | 1)}>
-                <span className="vote-fill" style={{ width: `${pct}%` }} />
+                {ended && <span className="vote-fill" style={{ width: `${pct}%` }} />}
                 <span className="vote-label">{winner === i ? '🏆 ' : ''}{o}</span>
-                <span className="vote-count">{n}표</span>
+                {/* counts stay hidden until the vote is over */}
+                <span className="vote-count">{ended ? `${n}표 · ${pct}%` : myVote === i ? '내 선택' : ''}</span>
               </button>
             );
           })}
         </div>
       )}
+      {t.options && !ended && <div className="vote-wait">🤫 {total}명 골랐어요 · 결과는 투표가 끝나면 공개돼요</div>}
       {isHost && <ModeButtons again onMode={onMode} />}
     </div>
   );

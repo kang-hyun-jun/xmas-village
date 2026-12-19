@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TAG_GROUPS, TAGS_MAX, TAGS_MIN, type Accessory, type CharColor } from '../../shared/types';
 import { birdSprite, CHARACTERS, loadChars } from '../game/characters';
+import { GuideModal } from './Guide';
 import { pingServer } from '../game/net';
 
 export function BirdPreview({ color, acc, size = 96, dir = 'down' as const }: { color: CharColor; acc: Accessory; size?: number; dir?: 'down' | 'right' | 'up' | 'left' }) {
@@ -41,6 +42,9 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
   const toggleTag = (t: string) =>
     setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : cur.length >= TAGS_MAX ? cur : [...cur, t]));
   const tagsOk = tags.length >= TAGS_MIN;
+  // the guide opens by itself on the first visit
+  const [guide, setGuide] = useState(() => !localStorage.getItem('guideSeen'));
+  const closeGuide = () => { localStorage.setItem('guideSeen', '1'); setGuide(false); };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!tagsOk) return;
@@ -58,6 +62,7 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
         <div className="pill">🎄 스노우 카페 빌리지</div>
         <h1>크리스마스 마을에 오신 걸 환영해요</h1>
         <p className="muted">벽난로 오두막에서 시작해 카페, DJ 라운지, 광장을 돌아다니며 친구들과 이야기해 보세요.</p>
+        <button type="button" className="btn guide-btn" onClick={() => setGuide(true)}>📖 기능 설명서 보기 · 컴퓨터 한 대로 시험하는 법</button>
         <div className="join-body">
           <div className="preview">
             <BirdPreview color={color} acc={acc} size={126} />
@@ -102,6 +107,7 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
         <button className="btn primary big" disabled={connecting || !tagsOk}>{connecting ? '연결 중…' : tagsOk ? '입장하기' : `태그를 ${TAGS_MIN - tags.length}개 더 골라 주세요`}</button>
         <div className="keys muted">이동 WASD·방향키 · 달리기 Shift · 상호작용 E · 채팅 Enter · 감정표현 1~6</div>
       </form>
+      {guide && <GuideModal onClose={closeGuide} />}
     </div>
   );
 }

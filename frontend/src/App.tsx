@@ -11,7 +11,8 @@ import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
 import { DjPanel, OrnamentTip, RinkModal, TreePanel } from './ui/Panels';
 import { TableChat } from './ui/TableChat';
-import { HousePanel, PlayersPanel, TalkRequestModal } from './ui/Talk';
+import { GuideModal } from './ui/Guide';
+import { HousePanel, MyProfileCard, PlayersPanel, ProfileModal, TalkRequestModal } from './ui/Talk';
 
 type Panel = 'tree' | 'rink' | 'players' | null;
 
@@ -24,6 +25,10 @@ export default function App() {
   const tableRef = useRef<number | null>(null);
   // profiles & 1:1 talk
   const myTagsRef = useRef<string[]>([]);
+  const myBioRef = useRef('');
+  const [myProfile, setMyProfile] = useState<Profile | null>(null);
+  // profile popup opened by clicking another player (profile null while loading)
+  const [viewing, setViewing] = useState<{ id: string; profile: Profile | null } | null>(null);
   const partnerRef = useRef<Profile | null>(null);
   const [players, setPlayers] = useState<Profile[]>([]);
   const [playersLoading, setPlayersLoading] = useState(false);
@@ -57,6 +62,7 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(0.5);
   const [help, setHelp] = useState(false);
+  const [guide, setGuide] = useState(false);
   const [chatFocus, setChatFocus] = useState(false);
   const [table, setTableState] = useState<number | null>(null);
   const [tables, setTables] = useState<TablesState>({});
@@ -96,6 +102,7 @@ export default function App() {
       },
       onHint: setHint,
       onSnow: setSnow,
+      onPlayerClick: (id) => { void openProfile(id); },
       onInteract: (k) => {
         if (k === 'tree') setPanel('tree');
         // once a talk was accepted, the door leads straight into our house
@@ -151,11 +158,13 @@ export default function App() {
     game.myTags = myTagsRef.current;
     game.guideToHouse = !!partnerRef.current;
     if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = game;
+    setMyProfile({ id: game.me.id, name: game.me.name, color: game.me.color, acc: game.me.acc, tags: myTagsRef.current, bio: myBioRef.current });
     setPhase('play');
   }, [showToast]);
 
   const join = async (name: string, color: CharColor, acc: Accessory, tags: string[] = [], bio = '') => {
     myTagsRef.current = tags;
+    myBioRef.current = bio;
     audio.init();
     setConnecting(true);
     // props are cut from the sprite sheet, so it must be loaded before the map is built
@@ -332,6 +341,13 @@ export default function App() {
     setPlayersLoading(false);
     if (r) setPlayers(r.players);
   };
+  const openProfile = async (id: string) => {
+    setViewing({ id, profile: null });
+    const r = await netRef.current?.players();
+    const p = r?.players.find((x) => x.id === id);
+    if (!p) { setViewing(null); return showToast('프로필을 불러오지 못했어요 (방금 나간 사람일 수 있어요)'); }
+    setViewing((cur) => (cur?.id === id ? { id, profile: p } : cur));
+  };
   const requestTalk = async (p: Profile) => {
     const n = netRef.current;
     if (!n) return showToast('오프라인에서는 대화를 신청할 수 없어요');
@@ -400,13 +416,13 @@ export default function App() {
           </div>
           {help && (
             <div className="panel help">
-              <div className="pill">조작법</div>
+              <div className="row-gap"><div className="pill">조작법</div><button className="btn small" onClick={() => { setHelp(false); setGuide(true); }}>📖 기능 설명서</button></div>
               <ul>
                 <li><kbd>WASD</kbd>/<kbd>방향키</kbd> 이동 · <kbd>Shift</kbd> 달리기</li>
                 <li><kbd>E</kbd>(한글 <kbd>ㄷ</kbd>) 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
                 <li><kbd>Enter</kbd> 채팅 · <kbd>Esc</kbd> 닫기</li>
                 <li><kbd>1</kbd>~<kbd>6</kbd> 감정표현</li>
-                <li>마을 눈밭: <kbd>Space</kbd> 누른 채 걸으면 눈 굴리기 (1초 넘게 굴리면 눈덩이 1개, 10초면 눈사람) · <kbd>Space</kbd> 톡: 보는 방향으로 던지기 (앞에 있는 사람 쪽으로 조준) · 클릭: 그곳으로 던지기 · 눈덩이가 없을 때 눈사람 옆에서 <kbd>Space</kbd> 10번: 부수기</li>
+                <li>마을 눈밭: <kbd>Space</kbd> 누른 채 걸으면 눈 굴리기 (1초 넘게 굴리면 눈덩이 1개, 10초면 눈사람) · <kbd>Space</kbd> 톡: 보는 방향으로 던지기 (앞에 있는 사람 쪽으로 조준) · 눈덩이가 없을 때 눈사람 옆에서 <kbd>Space</kbd> 10번: 부수기</li>
                 <li>아이스링크 얼음 위: <kbd>Space</kbd> 점프 · <kbd>Z</kbd> 회전 · <kbd>X</kbd> 비행기 · <kbd>C</kbd> 기지개 · <kbd>V</kbd> 백조</li>
               </ul>
               <div className="muted small">오두막 문으로 나가면 마을 광장의 소원 트리, 카페, 음악 감상 공간, 아이스링크로 갈 수 있어요. 카페 테이블에서 E를 누르면 앉아서 테이블 사람들끼리 대화해요.</div>
@@ -440,7 +456,7 @@ export default function App() {
               ) : snow.snowmanHits !== null ? (
                 <div className="muted small"><kbd>Space</kbd> 연타로 눈사람 부수기 ({snow.snowmanHits}/{SNOW.hitsToBreak})</div>
               ) : (
-                <div className="muted small"><kbd>Space</kbd> 누른 채 걷기: 눈 굴리기 · <kbd>Space</kbd> 톡 / 클릭: 던지기</div>
+                <div className="muted small"><kbd>Space</kbd> 누른 채 걷기: 눈 굴리기 · <kbd>Space</kbd> 톡: 던지기</div>
               )}
             </div>
           )}
@@ -476,6 +492,12 @@ export default function App() {
           {map.id === 'house' && (
             <HousePanel partner={partner} myTags={myTagsRef.current} topic={houseTopic} onTopic={(t) => netRef.current?.houseTopic(t)} />
           )}
+          {myProfile && table === null && map.id !== 'house' && <MyProfileCard me={myProfile} />}
+          {viewing && (
+            <ProfileModal profile={viewing.profile} myTags={myTagsRef.current} partner={partner} pendingTo={pendingTo}
+              onRequest={requestTalk} onEnterHouse={() => { setViewing(null); enterHouse(); }} onClose={() => setViewing(null)} />
+          )}
+          {guide && <GuideModal onClose={() => setGuide(false)} />}
           {incoming && <TalkRequestModal from={incoming.from} expiresAt={incoming.expiresAt} myTags={myTagsRef.current} onAnswer={answerTalk} />}
         </>
       )}

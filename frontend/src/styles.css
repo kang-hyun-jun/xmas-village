@@ -235,3 +235,32 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .topic-stage .topic-modes .btn { font-size: 14px; padding: 8px 10px; }
 .topic-stage .topic.empty .topic-modes { margin-top: 10px; }
 @media (max-width: 700px) { .topic-stage { top: 52px; } .topic-stage .topic-text { font-size: 18px; } }
+.vote-label { line-height: 1.35; word-break: keep-all; }
+.topic-stage .vote-btn { font-size: 15px; min-height: 64px; justify-content: center; }
+.vote-count:empty { display: none; }
+.vote-wait { font-size: 12px; color: #8e5a34; text-align: center; }
+
+/* ---------- profile popup / my profile card ---------- */
+.profile-modal { width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 10px; }
+.profile-top { display: flex; align-items: center; gap: 10px; }
+.player-name.big { font-size: 18px; font-weight: bold; }
+.my-profile { position: fixed; right: 12px; bottom: 12px; width: 260px; z-index: 4; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.my-profile .tag-chip { font-size: 11px; }
+.my-profile-text { min-width: 0; }
+.my-profile .player-bio { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 700px) { .my-profile { display: none; } }
+
+/* ---------- guide ---------- */
+.guide-bg { z-index: 50; }
+.guide { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; gap: 10px; }
+.guide-body { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; font-size: 13px; line-height: 1.6; }
+.guide-body h3 { margin: 0 0 4px; font-size: 15px; }
+.guide-body p, .guide-body ol, .guide-body ul { margin: 0 0 4px; }
+.guide-body ol, .guide-body ul { padding-left: 20px; }
+.guide-lead { font-size: 14px; }
+.guide-sec { background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 10px 12px; }
+.guide-sec.solo { border: 2px dashed #f5c33b; background: rgba(245, 195, 59, 0.08); }
+.guide-try { color: #ffd866; font-size: 12px; }
+.guide-close2 { color: #4ee06a; font-weight: bold; }
+.guide-close1 { color: #b8f5a8; font-weight: bold; }
+.guide-btn { width: 100%; margin: 4px 0 8px; border: 2px solid #f5c33b; }

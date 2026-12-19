@@ -36,6 +36,8 @@ export interface GameEvents {
   onTableLeave(): void;
   /** snowball count / rolling time / hits on the snowman next to the player (town snow play) */
   onSnow?(h: SnowHud): void;
+  /** clicked on another player: show their profile */
+  onPlayerClick?(id: string): void;
 }
 export interface NetLike {
   move(s: Pick<PlayerState, 'x' | 'y' | 'dir' | 'moving' | 'sit'>): void;
@@ -275,14 +277,27 @@ export class Game {
   private onMouse = (e: MouseEvent) => {
     const r = this.canvas.getBoundingClientRect();
     this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
+    this.canvas.style.cursor = this.avatarAt(e.clientX, e.clientY) ? 'pointer' : '';
   };
-  /** Click: throw a snowball at that spot (town). */
+  /** Click on another player (body or name tag): open their profile. Snowballs are thrown with Space only. */
   private onMouseDown = (e: MouseEvent) => {
-    if (e.button !== 0 || this.inputBlocked || this.fade.dir !== 0 || this.map.id !== 'town') return;
-    const r = this.canvas.getBoundingClientRect();
-    const wx = (e.clientX - r.left) / this.S + this.cam.x, wy = (e.clientY - r.top) / this.S + this.cam.y;
-    this.snowplay.throwAt(this.map, this.me, wx, wy, this.time);
+    if (e.button !== 0 || this.inputBlocked || this.fade.dir !== 0) return;
+    const best = this.avatarAt(e.clientX, e.clientY);
+    if (best) this.ev.onPlayerClick?.(best.id);
   };
+  /** the other player drawn under a screen point (body or name tag) */
+  private avatarAt(cx: number, cy: number): Avatar | null {
+    const r = this.canvas.getBoundingClientRect();
+    const wx = (cx - r.left) / this.S + this.cam.x, wy = (cy - r.top) / this.S + this.cam.y;
+    let best: Avatar | null = null, bestD = Infinity;
+    for (const a of this.others.values()) {
+      const top = a.y - CHAR_H - 12 - (a.sit ? 4 : 0) - this.liftOf(a);
+      if (Math.abs(wx - a.x) > 12 || wy < top || wy > a.y + 4) continue;
+      const d = Math.abs(wx - a.x) + Math.abs(wy - (a.y - CHAR_H / 2));
+      if (d < bestD) { bestD = d; best = a; }
+    }
+    return best;
+  }
   private onMouseLeave = () => {
     this.mouse = { x: -1, y: -1 };
   };
