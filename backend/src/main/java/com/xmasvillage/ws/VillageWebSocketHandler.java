@@ -26,10 +26,10 @@ import com.xmasvillage.zone.RoomState;
 import com.xmasvillage.zone.RoomUser;
 
 /**
- * 클라이언트 → 서버: join_zone, leave_zone, move, chat, emote, dj_channel, time,
- * table_sit, table_leave, table_chat, table_next_topic, table_vote
- * 서버 → 클라이언트: welcome, online, zone_state, player_moved, player_emote, player_updated, chat, time,
- * table_sit_result, table_next_topic_result, table_state, table_chat, table_topic,
+ * 클라이언트 → 서버: join_zone, leave_zone, move, chat, emote, trick, dj_channel, time,
+ * table_sit, table_leave, table_chat, table_mode, table_vote
+ * 서버 → 클라이언트: welcome, online, zone_state, player_moved, player_emote, player_trick, player_updated, chat, time,
+ * table_sit_result, table_mode_result, table_state, table_chat, table_topic,
  * ornament_added(OrnamentController 에서), error
  * 자세한 형식은 docs/api.md
  */
@@ -40,6 +40,8 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 	private static final double DEFAULT_COORD = 100;
 	private static final Set<String> DIRS = Set.of("down", "up", "left", "right");
 	private static final Set<String> EMOTES = Set.of("sparkle", "steam", "note", "sleep", "heart", "wow");
+	private static final Set<String> TRICKS = Set.of("jump", "spin", "airplane", "stretch", "swan");
+	private static final String RINK = "rink";
 	private static final CloseStatus REPLACED = new CloseStatus(4000, "replaced by new connection");
 
 	private final ObjectMapper objectMapper;
@@ -101,11 +103,12 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 			case "table_sit" -> tableSit(session, node);
 			case "table_leave" -> tables.leave(session.getId(), principal(session).nickname(), System.currentTimeMillis());
 			case "table_chat" -> tableChat(session, node.path("text").asText(null));
-			case "table_next_topic" -> {
-				CafeTables.NextResult r = tables.nextTopic(session.getId(), principal(session).nickname(),
+			case "trick" -> trick(session, node.path("trick").asText(""));
+			case "table_mode" -> {
+				CafeTables.Result r = tables.chooseMode(session.getId(), node.path("mode").asText(""),
 						System.currentTimeMillis());
 				Map<String, Object> payload = new LinkedHashMap<>();
-				payload.put("type", "table_next_topic_result");
+				payload.put("type", "table_mode_result");
 				payload.put("ok", r.ok());
 				payload.put("error", r.error());
 				sessions.send(session.getId(), payload);
@@ -211,6 +214,17 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 				Map.of("type", "player_emote", "userId", principal(session).userId(), "emote", emote));
 	}
 
+	/** 아이스링크 기술: 같은 링크 방의 다른 사람에게 그대로 전달 (감정표현과 같은 속도 제한) */
+	private void trick(WebSocketSession session, String trick) {
+		RoomState room = rooms.currentRoom(session.getId());
+		if (room == null || !RINK.equals(room.zone()) || !TRICKS.contains(trick)
+				|| !players.get(session.getId()).emoteLimiter.tryAcquire(System.currentTimeMillis())) {
+			return; // 조용히 무시
+		}
+		sessions.sendTo(others(room, session),
+				Map.of("type", "player_trick", "userId", principal(session).userId(), "trick", trick));
+	}
+
 	private void djChannel(WebSocketSession session, JsonNode channelNode) {
 		RoomState room = rooms.currentRoom(session.getId());
 		if (room == null || !"dj".equals(room.zone()) || !channelNode.isNumber()) {
@@ -296,6 +310,7 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		payload.put("users", users);
 		if (CafeTables.ZONE.equals(state.zone())) {
 			payload.put("tables", tables.snapshot(state.room()));
+			payload.put("tableHosts", tables.hosts(state.room()));
 		}
 		sessions.sendTo(state.sessionIds(), payload);
 	}

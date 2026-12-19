@@ -123,6 +123,7 @@
 | `town` | 눈 덮인 마을 (가운데 트리 광장) | 20 |
 | `cafe` | 카페 (4인 테이블 5개) | 20 |
 | `dj` | DJ 라운지 | 6 |
+| `rink` | 아이스링크 | 20 |
 
 - 정원이 차도 거부하지 않는다. 같은 구역에서 번호가 가장 작은 빈자리 있는 방에 배정, 모두 차면 새 방(cafe 2, cafe 3 ...)을 만든다.
 - 빈 방은 삭제하되 1번 방은 유지한다.
@@ -141,13 +142,14 @@
 | `move` | `{ "type": "move", "x": 130, "y": 205, "dir": "left", "moving": true, "sit": false }` | 위치 갱신. `x`,`y` 는 0~4000. `dir`: `down`/`up`/`left`/`right`. 방에 없으면 무시 |
 | `chat` | `{ "type": "chat", "text": "안녕하세요" }` | 1~80자. 0.5초에 1개, 5초에 5개까지 |
 | `emote` | `{ "type": "emote", "emote": "heart" }` | `sparkle`/`steam`/`note`/`sleep`/`heart`/`wow`. 3초에 4개까지 (넘으면 조용히 무시) |
+| `trick` | `{ "type": "trick", "trick": "spin" }` | 아이스링크 기술. `jump`/`spin`/`airplane`/`stretch`/`swan`. `rink` 구역에서만, 감정표현과 같은 제한 (3초에 4개, 넘으면 조용히 무시) |
 | `dj_channel` | `{ "type": "dj_channel", "channel": 2 }` | 0(없음)~3. `dj` 구역에 있을 때만 |
 | `time` | `{ "type": "time" }` | 서버 시계 맞추기. `time` 으로 응답 |
 | `table_sit` | `{ "type": "table_sit", "table": 2, "seat": 1 }` | 카페 테이블(1~5)에 앉기. `seat`(0~3)는 원하는 자리, 비어 있지 않거나 생략하면 빈 첫 자리. `table_sit_result` 로 응답 |
 | `table_leave` | `{ "type": "table_leave" }` | 테이블에서 일어나기. 카페를 나가거나 연결이 끊겨도 자동으로 일어남 |
 | `table_chat` | `{ "type": "table_chat", "text": "안녕하세요" }` | 같은 테이블 사람끼리만. 규칙은 `chat` 과 같음 (80자, 도배 방지 공유) |
-| `table_next_topic` | `{ "type": "table_next_topic" }` | 주제 바꾸기 (20초 쿨다운). `table_next_topic_result` 로 응답 |
-| `table_vote` | `{ "type": "table_vote", "choice": 0 }` | 밸런스 게임 투표 (0 또는 1). 다시 보내면 바뀜 |
+| `table_mode` | `{ "type": "table_mode", "mode": "balance" }` | **방장만**. `balance`(밸런스 게임) 또는 `topic`(주제 추천)을 골라 새 카드 받기. 2명 이상일 때만. 다시 보내면 새 카드. `table_mode_result` 로 응답 |
+| `table_vote` | `{ "type": "table_vote", "choice": 0 }` | 밸런스 게임 투표 (0 또는 1). 마감(`deadline`) 전까지 다시 보내면 바뀜, 마감 뒤에는 무시 |
 
 ### 서버 → 클라이언트
 
@@ -193,6 +195,13 @@
 { "type": "player_emote", "userId": 15, "emote": "heart" }
 ```
 
+#### player_trick
+아이스링크에서 같은 방의 다른 사람이 기술 사용 (보낸 사람 제외). 받으면 그 사람 아바타에 기술 동작을 재생.
+```json
+{ "type": "player_trick", "userId": 15, "trick": "spin" }
+```
+아이스링크 위치는 다른 구역과 똑같이 `move` / `player_moved` 로 맞춘다.
+
 #### player_updated
 DJ 채널 변경 (같은 방 전원, 나 포함).
 ```json
@@ -219,9 +228,13 @@ DJ 채널 변경 (같은 방 전원, 나 포함).
 ### 카페 테이블
 
 - 카페 방마다 4인 테이블 5개 (방이 나뉘면 방마다 따로).
-- 테이블에 2명 이상 앉으면 대화 주제 카드가 뜨고, 1명 이하가 되면 사라진다.
-- 주제는 대화가 10개 쌓일 때마다 깊어진다 (depth 1→3). 90초 동안 채팅/투표가 없으면 새 주제로 바뀐다.
-- 카페에 들어오면 `zone_state.tables` 로 모든 테이블 자리 상태를 받는다.
+- **방장**: 테이블에 가장 먼저 앉은 사람. 방장이 일어나면 다음으로 오래 앉아 있던 사람이 방장이 된다.
+- 2명 이상 앉으면 방장이 `table_mode` 로 대화 방식을 고른다. 고르기 전에는 카드가 없다.
+  - `balance` 밸런스 게임: 카드가 나오고 **30초 안에** 투표. 마감되면 `closed: true` 로 결과가 오고 테이블 채팅에 결과 안내.
+  - `topic` 주제 추천: 시간 제한 없음. 방장이 `table_mode` 를 다시 보내면 다음 카드.
+- 1명 이하가 되면 카드와 방식이 초기화된다 (`topic: null`, `mode: null`).
+- 주제는 대화가 10개 쌓일 때마다 깊어진다 (depth 1→3).
+- 카페에 들어오면 `zone_state.tables` 로 모든 테이블 자리 상태를, `zone_state.tableHosts` 로 테이블별 방장을 받는다.
 
 #### table_sit_result
 `table_sit` 에 대한 응답 (나에게만).
@@ -235,11 +248,14 @@ error 예: `"카페 안에서만 앉을 수 있어요"`, `"없는 테이블이�
 누가 앉거나 일어나면 같은 카페 방 전원에게. `seats` 는 4칸, 빈자리는 `null`.
 ```json
 { "type": "table_state", "table": 2,
-  "seats": [ null, { "userId": 12, "nickname": "산타#2", "avatar": "blue" }, null, null ] }
+  "seats": [ null, { "userId": 12, "nickname": "산타#2", "avatar": "blue" }, null, null ],
+  "host": 12 }
 ```
+`host` 는 방장 `userId` (아무도 없으면 `null`).
 카페의 `zone_state` 에는 전체 테이블이 들어 있다:
 ```json
-"tables": { "1": [null, null, null, null], "2": [null, { "userId": 12, "nickname": "산타#2", "avatar": "blue" }, null, null], "3": [...], "4": [...], "5": [...] }
+"tables": { "1": [null, null, null, null], "2": [null, { "userId": 12, "nickname": "산타#2", "avatar": "blue" }, null, null], "3": [...], "4": [...], "5": [...] },
+"tableHosts": { "1": null, "2": 12, "3": null, "4": null, "5": null }
 ```
 
 #### table_chat
@@ -251,19 +267,24 @@ error 예: `"카페 안에서만 앉을 수 있어요"`, `"없는 테이블이�
 ```
 
 #### table_topic
-주제가 바뀌거나, 투표가 바뀌거나, 내가 주제가 있는 테이블에 앉을 때. 1명 이하가 되면 `topic: null`.
+카드가 바뀌거나, 투표가 바뀌거나, 투표가 마감되거나, 내가 카드가 있는 테이블에 앉을 때. 1명 이하가 되면 `topic: null`.
 ```json
-{ "type": "table_topic", "table": 2,
+{ "type": "table_topic", "table": 2, "mode": "balance",
   "topic": { "id": "t47", "cat": "balance", "depth": 1, "text": "겨울 데이트라면?", "options": ["눈사람 만들기", "썰매 타기"] },
-  "votes": [1, 0], "changedAt": 1766610191000 }
+  "votes": [1, 0], "deadline": 1766610221000, "closed": false, "changedAt": 1766610191000 }
 ```
+- `mode`: `balance` | `topic` | `null`(아직 안 고름)
+- `deadline`: 밸런스 게임 투표 마감 시각 (서버 시계 ms, `time` 으로 맞춘 시계와 비교해 남은 초 표시). 주제 추천은 `null`.
+- `closed`: 투표가 마감됐으면 `true` (이후 투표는 무시).
 - `cat`: `ice`(가벼운 첫인사) | `year`(연말 돌아보기) | `xmas`(크리스마스 취향) | `goal`(내년 목표) | `balance`(밸런스 게임)
 - `options` 는 밸런스 게임일 때만 있다. `votes` 는 [0번 표 수, 1번 표 수].
 
-#### table_next_topic_result
+#### table_mode_result
+`table_mode` 에 대한 응답 (나에게만).
 ```json
-{ "type": "table_next_topic_result", "ok": false, "error": "12초 뒤에 바꿀 수 있어요" }
+{ "type": "table_mode_result", "ok": false, "error": "방장만 고를 수 있어요" }
 ```
+error 예: `"방장만 고를 수 있어요"`, `"두 명 이상 앉으면 고를 수 있어요"`, `"테이블에 앉은 뒤 고를 수 있어요"`
 
 #### ornament_added
 누군가 장식을 달면 모든 접속자에게 (방과 무관).
@@ -313,7 +334,7 @@ error 예: `"카페 안에서만 앉을 수 있어요"`, `"없는 테이블이�
 | `emit('table:sit', {table, seat}, ack)` | `table_sit {table, seat}` → `table_sit_result` |
 | `emit('table:leave')` | `table_leave` |
 | `emit('table:chat', text)` / `on('table:chat')` | `table_chat {text}` / `table_chat` |
-| `emit('table:nextTopic', ack)` | `table_next_topic` → `table_next_topic_result` |
+| (새 기능) 방장 방식 선택 | `table_mode {mode}` → `table_mode_result` |
 | `emit('table:vote', choice)` | `table_vote {choice}` |
 | `on('table:state')` | `table_state` (seat 의 `id`/`name`/`color` → `userId`/`nickname`/`avatar`) |
 | `on('table:topic')` | `table_topic` (같은 형식) |

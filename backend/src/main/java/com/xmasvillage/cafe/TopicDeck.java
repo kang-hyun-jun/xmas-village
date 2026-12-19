@@ -35,15 +35,22 @@ public class TopicDeck {
 		return Math.min(3, 1 + messages / 10);
 	}
 
-	/** depth 에서 안 쓴 주제 → 아무 depth 의 안 쓴 주제 → 다 썼으면 used 를 비우고 depth 에서 */
-	Topic pick(int depth, Set<String> used, RandomGenerator random) {
-		List<Topic> pool = topics.stream().filter(t -> t.depth() == depth && !used.contains(t.id())).toList();
+	/**
+	 * balance=true 면 밸런스 게임, false 면 일반 주제 중에서 고른다.
+	 * depth 에서 안 쓴 것 → 아무 depth 의 안 쓴 것 → 다 썼으면 그 종류의 used 를 비우고 depth 에서
+	 */
+	Topic pick(boolean balance, int depth, Set<String> used, RandomGenerator random) {
+		List<Topic> kind = topics.stream().filter(t -> (t.options() != null) == balance).toList();
+		List<Topic> pool = kind.stream().filter(t -> t.depth() == depth && !used.contains(t.id())).toList();
 		if (pool.isEmpty()) {
-			pool = topics.stream().filter(t -> !used.contains(t.id())).toList();
+			pool = kind.stream().filter(t -> !used.contains(t.id())).toList();
 		}
 		if (pool.isEmpty()) {
-			used.clear();
-			pool = topics.stream().filter(t -> t.depth() == depth).toList();
+			kind.forEach(t -> used.remove(t.id()));
+			pool = kind.stream().filter(t -> t.depth() == depth).toList();
+			if (pool.isEmpty()) {
+				pool = kind;
+			}
 		}
 		Topic t = pool.get(random.nextInt(pool.size()));
 		used.add(t.id());

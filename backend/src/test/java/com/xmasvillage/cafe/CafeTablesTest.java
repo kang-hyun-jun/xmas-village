@@ -46,39 +46,71 @@ class CafeTablesTest {
 	}
 
 	@Test
-	void topicAppearsWithTwoAndDisappearsWithOne() {
+	void noCardUntilHostChoosesMode() {
 		tables.sit(1, user("a"), 1, null, 0);
-		assertThat(tables.topicOf(1, 1)).isNull();
+		assertThat(tables.chooseMode("a", "topic", 0).ok()).isFalse(); // 혼자면 못 고름
 		tables.sit(1, user("b"), 1, null, 0);
-		assertThat(tables.topicOf(1, 1)).isNotNull();
-		tables.leave("b", "b", 0);
 		assertThat(tables.topicOf(1, 1)).isNull();
+		assertThat(tables.chooseMode("b", "topic", 0).error()).contains("방장");
+		assertThat(tables.chooseMode("a", "chess", 0).ok()).isFalse();
+		assertThat(tables.chooseMode("a", "topic", 0).ok()).isTrue();
+		assertThat(tables.topicOf(1, 1).options()).isNull();
+		assertThat(tables.chooseMode("a", "balance", 0).ok()).isTrue();
+		assertThat(tables.topicOf(1, 1).options()).isNotNull();
 	}
 
 	@Test
-	void nextTopicHasCooldown() {
+	void hostPassesToNextWhenHostLeaves() {
 		tables.sit(1, user("a"), 1, null, 0);
 		tables.sit(1, user("b"), 1, null, 0);
-		assertThat(tables.nextTopic("a", "a", 5_000).ok()).isFalse();
-		assertThat(tables.nextTopic("a", "a", 20_000).ok()).isTrue();
+		tables.sit(1, user("c"), 1, null, 0);
+		assertThat(tables.hosts(1).get("1")).isEqualTo((long) "a".hashCode());
+		tables.leave("a", "a", 0);
+		assertThat(tables.hosts(1).get("1")).isEqualTo((long) "b".hashCode());
+		assertThat(tables.chooseMode("b", "topic", 0).ok()).isTrue();
+	}
+
+	@Test
+	void cardResetsWhenOneLeft() {
+		tables.sit(1, user("a"), 1, null, 0);
+		tables.sit(1, user("b"), 1, null, 0);
+		tables.chooseMode("a", "topic", 0);
+		tables.leave("b", "b", 0);
+		assertThat(tables.topicOf(1, 1)).isNull();
+		assertThat(tables.hosts(1).get("1")).isEqualTo((long) "a".hashCode());
+	}
+
+	@Test
+	void balanceVoteClosesAfterDeadline() {
+		tables.sit(1, user("a"), 1, null, 0);
+		tables.sit(1, user("b"), 1, null, 0);
+		tables.chooseMode("a", "balance", 0);
+		tables.vote("a", 0, 1_000);
+		tables.vote("b", 1, 2_000);
+		tables.vote("b", 0, 3_000); // 마감 전에는 바꿀 수 있음
+		tables.tick(CafeTables.BALANCE_VOTE_MS);
+		assertThat(tables.closedOf(1, 1)).isTrue();
+		tables.vote("b", 1, CafeTables.BALANCE_VOTE_MS + 1); // 마감 뒤에는 무시
+		assertThat(tables.votesOf(1, 1)).containsExactly(2, 0);
+	}
+
+	@Test
+	void topicModeHasNoDeadline() {
+		tables.sit(1, user("a"), 1, null, 0);
+		tables.sit(1, user("b"), 1, null, 0);
+		tables.chooseMode("a", "topic", 0);
+		tables.tick(Long.MAX_VALUE);
+		assertThat(tables.closedOf(1, 1)).isFalse();
 	}
 
 	@Test
 	void sittingAtAnotherTableLeavesFirst() {
 		tables.sit(1, user("a"), 1, null, 0);
 		tables.sit(1, user("b"), 1, null, 0);
+		tables.chooseMode("a", "topic", 0);
 		tables.sit(1, user("a"), 2, null, 0);
 		assertThat(tables.topicOf(1, 1)).isNull(); // 테이블 1 에 한 명만 남음
 		assertThat(tables.snapshot(1).get("2")).filteredOn(s -> s != null).hasSize(1);
-	}
-
-	@Test
-	void quietTableGetsNewTopic() {
-		tables.sit(1, user("a"), 1, null, 0);
-		tables.sit(1, user("b"), 1, null, 0);
-		Topic first = tables.topicOf(1, 1);
-		tables.tick(CafeTables.TOPIC_IDLE_MS + 1);
-		assertThat(tables.topicOf(1, 1)).isNotEqualTo(first);
 	}
 
 	@Test
@@ -96,13 +128,15 @@ class CafeTablesTest {
 		Set<String> used = new HashSet<>();
 		Random random = new Random(1);
 		for (int i = 0; i < 10; i++) {
-			assertThat(deck.pick(1, used, random)).isNotNull(); // 다 쓰면 다시 섞어서 계속 나옴
+			assertThat(deck.pick(false, 1, used, random).options()).isNull(); // 다 쓰면 다시 섞어서 계속 나옴
+			assertThat(deck.pick(true, 1, used, random).options()).isNotNull();
 		}
 	}
 
 	@Test
 	void realTopicFileLoads() throws Exception {
 		TopicDeck real = new TopicDeck(new ObjectMapper());
-		assertThat(real.pick(3, new HashSet<>(), new Random(1)).depth()).isEqualTo(3);
+		assertThat(real.pick(false, 3, new HashSet<>(), new Random(1)).depth()).isEqualTo(3);
+		assertThat(real.pick(true, 1, new HashSet<>(), new Random(1)).options()).hasSize(2);
 	}
 }

@@ -19,8 +19,10 @@ import com.xmasvillage.zone.RoomUser;
 
 /**
  * 카페 테이블 (서버 메모리). 카페 방마다 4인 테이블 5개.
+ * - 방장: 테이블에 가장 먼저 앉은 사람. 방장이 일어나면 다음으로 오래 앉은 사람.
+ * - 2명 이상 앉으면 방장이 대화 방식을 고른다: balance(밸런스 게임, 투표 시간 제한) / topic(주제 추천, 시간 제한 없음)
+ * - 방장이 다시 고르면 새 카드. 1명 이하가 되면 카드와 방식이 초기화된다.
  * - 같은 카페 방 사람들에게 table_state, 같은 테이블 사람들에게 table_chat / table_topic
- * - 2명 이상 앉으면 주제 카드, 1명 이하가 되면 주제 사라짐, 90초 조용하면 새 주제
  */
 @Component
 public class CafeTables {
@@ -28,13 +30,14 @@ public class CafeTables {
 	public static final String ZONE = "cafe";
 	public static final int TABLE_COUNT = 5;
 	public static final int SEATS = 4;
-	static final long TOPIC_COOLDOWN_MS = 20_000;
-	static final long TOPIC_IDLE_MS = 90_000;
+	public static final String MODE_BALANCE = "balance";
+	public static final String MODE_TOPIC = "topic";
+	static final long BALANCE_VOTE_MS = 30_000;
 
 	public record SitResult(boolean ok, int table, int seat, String error) {
 	}
 
-	public record NextResult(boolean ok, String error) {
+	public record Result(boolean ok, String error) {
 	}
 
 	record Seat(String sessionId, long userId, String nickname, String avatar) {
@@ -46,10 +49,15 @@ public class CafeTables {
 	static final class Table {
 		final int id;
 		final Seat[] seats = new Seat[SEATS];
+		/** 앉은 순서 (첫 번째가 방장) */
+		final List<String> order = new ArrayList<>();
+		String mode;
 		Topic topic;
+		/** 밸런스 게임 투표 마감 시각 (epoch ms), 일반 주제는 0 */
+		long deadline;
+		boolean closed;
 		final Set<String> used = new HashSet<>();
 		int msgs;
-		long lastActivity;
 		long changedAt;
 		final Map<String, Integer> votes = new HashMap<>();
 
@@ -58,13 +66,16 @@ public class CafeTables {
 		}
 
 		int seated() {
-			int n = 0;
+			return order.size();
+		}
+
+		Seat seatOf(String sessionId) {
 			for (Seat s : seats) {
-				if (s != null) {
-					n++;
+				if (s != null && s.sessionId().equals(sessionId)) {
+					return s;
 				}
 			}
-			return n;
+			return null;
 		}
 
 		int indexOf(String sessionId) {
@@ -76,14 +87,12 @@ public class CafeTables {
 			return -1;
 		}
 
+		Seat host() {
+			return order.isEmpty() ? null : seatOf(order.get(0));
+		}
+
 		List<String> sessionIds() {
-			List<String> ids = new ArrayList<>();
-			for (Seat s : seats) {
-				if (s != null) {
-					ids.add(s.sessionId());
-				}
-			}
-			return ids;
+			return new ArrayList<>(order);
 		}
 	}
 
@@ -116,10 +125,15 @@ public class CafeTables {
 		}
 		leave(u.sessionId(), u.nickname(), now); // 다른 테이블에 앉아 있었으면 먼저 일어남
 		t.seats[seat] = new Seat(u.sessionId(), u.userId(), u.nickname(), u.avatar());
+		t.order.add(u.sessionId());
 		where.put(u.sessionId(), new Location(room, tableId));
 		broadcastTable(room, t);
 		system(t, u.nickname() + "님이 앉았어요");
-		syncTopic(t, u.sessionId(), now);
+		if (t.seated() == 2 && t.mode == null) {
+			system(t, "방장 " + t.host().nickname() + "님이 밸런스 게임과 주제 추천 중에 고를 수 있어요");
+		} else if (t.topic != null) {
+			sendTopic(t, List.of(u.sessionId()));
+		}
 		return new SitResult(true, tableId, seat, null);
 	}
 
@@ -130,14 +144,51 @@ public class CafeTables {
 			return;
 		}
 		Table t = table(loc.room(), loc.table());
+		boolean wasHost = !t.order.isEmpty() && t.order.get(0).equals(sessionId);
 		int i = t.indexOf(sessionId);
 		if (i >= 0) {
 			t.seats[i] = null;
 		}
+		t.order.remove(sessionId);
 		t.votes.remove(sessionId);
 		broadcastTable(loc.room(), t);
 		system(t, nickname + "님이 자리를 떠났어요");
-		syncTopic(t, null, now);
+		if (wasHost && t.host() != null) {
+			system(t, t.host().nickname() + "님이 새 방장이 됐어요");
+		}
+		if (t.seated() < 2) {
+			boolean hadTopic = t.topic != null;
+			resetCard(t);
+			if (hadTopic) {
+				sendTopic(t, t.sessionIds());
+			}
+		}
+		if (t.seated() == 0) {
+			t.used.clear();
+			t.msgs = 0;
+		}
+	}
+
+	/** 방장이 대화 방식을 고른다. 다시 고르면 새 카드. */
+	public synchronized Result chooseMode(String sessionId, String mode, long now) {
+		Table t = tableOf(sessionId);
+		if (t == null) {
+			return new Result(false, "테이블에 앉은 뒤 고를 수 있어요");
+		}
+		if (!t.order.get(0).equals(sessionId)) {
+			return new Result(false, "방장만 고를 수 있어요");
+		}
+		if (!MODE_BALANCE.equals(mode) && !MODE_TOPIC.equals(mode)) {
+			return new Result(false, "balance 또는 topic 중에서 골라 주세요");
+		}
+		if (t.seated() < 2) {
+			return new Result(false, "두 명 이상 앉으면 고를 수 있어요");
+		}
+		t.mode = mode;
+		newCard(t, now);
+		system(t, MODE_BALANCE.equals(mode) ? "⚖️ 밸런스 게임! " + BALANCE_VOTE_MS / 1000 + "초 안에 골라 주세요"
+				: "🎁 대화 주제가 도착했어요");
+		return new Result(true, null);
 	}
 
 	/** 테이블 채팅. 앉아 있지 않으면 false */
@@ -148,7 +199,6 @@ public class CafeTables {
 			return false;
 		}
 		t.msgs++;
-		t.lastActivity = now;
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("type", "table_chat");
 		payload.put("table", t.id);
@@ -162,26 +212,14 @@ public class CafeTables {
 		return true;
 	}
 
-	public synchronized NextResult nextTopic(String sessionId, String nickname, long now) {
-		Table t = tableOf(sessionId);
-		if (t == null || t.topic == null) {
-			return new NextResult(false, "두 명 이상 앉으면 주제를 바꿀 수 있어요");
-		}
-		long wait = TOPIC_COOLDOWN_MS - (now - t.changedAt);
-		if (wait > 0) {
-			return new NextResult(false, (long) Math.ceil(wait / 1000.0) + "초 뒤에 바꿀 수 있어요");
-		}
-		newTopic(t, nickname + "님이 주제를 바꿨어요", now);
-		return new NextResult(true, null);
-	}
-
+	/** 밸런스 게임 투표 (마감 전까지만, 다시 보내면 바뀜) */
 	public synchronized void vote(String sessionId, int choice, long now) {
 		Table t = tableOf(sessionId);
-		if (t == null || t.topic == null || t.topic.options() == null || (choice != 0 && choice != 1)) {
+		if (t == null || t.topic == null || !MODE_BALANCE.equals(t.mode) || t.closed || now >= t.deadline
+				|| (choice != 0 && choice != 1)) {
 			return;
 		}
 		t.votes.put(sessionId, choice);
-		t.lastActivity = now;
 		sendTopic(t, t.sessionIds());
 	}
 
@@ -194,17 +232,31 @@ public class CafeTables {
 		return all;
 	}
 
-	/** 조용한 테이블에 새 주제 */
-	@Scheduled(fixedDelay = 10_000)
-	public void suggestForQuietTables() {
+	/** zone_state 에 넣는 테이블별 방장 userId: {"1": 12, "2": null, ...} */
+	public synchronized Map<String, Long> hosts(int room) {
+		Map<String, Long> all = new LinkedHashMap<>();
+		for (int id = 1; id <= TABLE_COUNT; id++) {
+			Seat h = table(room, id).host();
+			all.put(String.valueOf(id), h == null ? null : h.userId());
+		}
+		return all;
+	}
+
+	/** 밸런스 게임 투표 마감 */
+	@Scheduled(fixedDelay = 1_000)
+	public void closeExpiredVotes() {
 		tick(System.currentTimeMillis());
 	}
 
 	synchronized void tick(long now) {
 		for (Map<Integer, Table> tables : byRoom.values()) {
 			for (Table t : tables.values()) {
-				if (t.topic != null && t.seated() >= 2 && now - t.lastActivity > TOPIC_IDLE_MS) {
-					newTopic(t, "☕ 조용해서 새 주제를 가져왔어요", now);
+				if (t.topic != null && MODE_BALANCE.equals(t.mode) && !t.closed && now >= t.deadline) {
+					t.closed = true;
+					sendTopic(t, t.sessionIds());
+					int[] v = countVotes(t);
+					system(t, "⏰ 투표 끝! " + t.topic.options().get(0) + " " + v[0] + "표 · " + t.topic.options().get(1)
+							+ " " + v[1] + "표");
 				}
 			}
 		}
@@ -215,42 +267,51 @@ public class CafeTables {
 		return table(room, tableId).topic;
 	}
 
-	// ---- 내부 ----
-
-	private void syncTopic(Table t, String joinerSessionId, long now) {
-		int n = t.seated();
-		if (n >= 2 && t.topic == null) {
-			newTopic(t, "🎁 대화 주제가 도착했어요", now);
-		} else if (n >= 2 && joinerSessionId != null) {
-			sendTopic(t, List.of(joinerSessionId));
-		} else if (n < 2 && t.topic != null) {
-			t.topic = null;
-			t.votes.clear();
-			sendTopic(t, t.sessionIds());
-		}
-		if (n == 0) {
-			t.used.clear();
-			t.msgs = 0;
-		}
+	/** 테스트용 */
+	synchronized boolean closedOf(int room, int tableId) {
+		return table(room, tableId).closed;
 	}
 
-	private void newTopic(Table t, String systemText, long now) {
-		t.topic = deck.pick(TopicDeck.depthFor(t.msgs), t.used, ThreadLocalRandom.current());
+	/** 테스트용 */
+	synchronized int[] votesOf(int room, int tableId) {
+		return countVotes(table(room, tableId));
+	}
+
+	// ---- 내부 ----
+
+	private void newCard(Table t, long now) {
+		boolean balance = MODE_BALANCE.equals(t.mode);
+		t.topic = deck.pick(balance, TopicDeck.depthFor(t.msgs), t.used, ThreadLocalRandom.current());
 		t.votes.clear();
+		t.closed = false;
+		t.deadline = balance ? now + BALANCE_VOTE_MS : 0;
 		t.changedAt = now;
-		t.lastActivity = now;
 		sendTopic(t, t.sessionIds());
-		system(t, systemText);
+	}
+
+	private void resetCard(Table t) {
+		t.mode = null;
+		t.topic = null;
+		t.votes.clear();
+		t.closed = false;
+		t.deadline = 0;
+	}
+
+	private static int[] countVotes(Table t) {
+		int[] votes = new int[2];
+		t.votes.values().forEach(v -> votes[v]++);
+		return votes;
 	}
 
 	private void sendTopic(Table t, List<String> to) {
-		int[] votes = new int[2];
-		t.votes.values().forEach(v -> votes[v]++);
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("type", "table_topic");
 		payload.put("table", t.id);
+		payload.put("mode", t.mode);
 		payload.put("topic", t.topic);
-		payload.put("votes", votes);
+		payload.put("votes", countVotes(t));
+		payload.put("deadline", t.deadline == 0 ? null : t.deadline);
+		payload.put("closed", t.closed);
 		payload.put("changedAt", t.changedAt);
 		sessions.sendTo(to, payload);
 	}
@@ -266,10 +327,12 @@ public class CafeTables {
 	}
 
 	private void broadcastTable(int room, Table t) {
+		Seat host = t.host();
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("type", "table_state");
 		payload.put("table", t.id);
 		payload.put("seats", seatsView(t));
+		payload.put("host", host == null ? null : host.userId());
 		sessions.sendTo(rooms.sessionsIn(ZONE, room), payload);
 	}
 
