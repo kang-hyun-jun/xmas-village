@@ -47,8 +47,13 @@ public class GuestService {
 			throw ApiException.badRequest("AVATAR_INVALID", "acc 는 none, glasses, scarf 중 하나여야 합니다.");
 		}
 
+		java.util.List<String> tags = Profiles.validateTags(req.tags());
+		String bio = Profiles.validateBio(req.bio());
+		if (bannedWordFilter.containsBannedWord(bio)) {
+			throw ApiException.badRequest("BANNED_WORD", "사용할 수 없는 단어가 포함되어 있습니다.");
+		}
 		String displayName = nicknameRegistry.reserve(nickname);
-		Guest guest = guestRepository.save(new Guest(displayName, avatar, acc, UUID.randomUUID().toString()));
+		Guest guest = guestRepository.save(new Guest(displayName, avatar, acc, tags, bio, UUID.randomUUID().toString()));
 		return GuestResponse.from(guest);
 	}
 

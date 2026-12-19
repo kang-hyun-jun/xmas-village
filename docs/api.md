@@ -52,9 +52,12 @@
 
 요청
 ```json
-{ "nickname": "산타", "avatar": "blue", "acc": "scarf" }
+{ "nickname": "산타", "avatar": "blue", "acc": "scarf", "tags": ["영화", "고양이", "야행성"], "bio": "붕어빵은 팥파예요" }
 ```
 - `nickname`: 1~8자, 필수. `#` 은 쓸 수 없다. 금칙어 포함 시 400
+- `tags`: 프로필 태그, 아래 목록에서 최대 5개 (생략 가능, 화면에서는 3~5개 고르게 한다). 목록에 없으면 400 `TAG_INVALID`
+  - `영화` `드라마` `음악` `게임` `독서` `운동` `여행` `요리` `사진` `그림` `카페투어` `맛집` `고양이` `강아지` `아이돌` `애니` `집콕` `야행성` `아침형` `수다쟁이` `경청러` `연말회고` `새해다짐` `크리스마스덕후`
+- `bio`: 한 줄 소개, 0~40자 (생략 가능). 금칙어 포함 시 400
 - `avatar`: 캐릭터 색. `blue` | `orange` | `yellow` | `pink` | `green` | `purple` | `snow` (필수)
 - `acc`: 액세서리. `none` | `glasses` | `scarf` (생략하면 `none`)
 
@@ -65,7 +68,9 @@
   "token": "8f3c2a1e-....",
   "nickname": "산타#2",
   "avatar": "blue",
-  "acc": "scarf"
+  "acc": "scarf",
+  "tags": ["영화", "고양이", "야행성"],
+  "bio": "붕어빵은 팥파예요"
 }
 ```
 - 같은 닉네임이 이미 접속 중이면 `#2`, `#3` ... 을 붙여 돌려준다. 화면에는 응답의 `nickname` 을 쓴다.
@@ -124,6 +129,7 @@
 | `cafe` | 카페 (4인 테이블 5개) | 20 |
 | `dj` | DJ 라운지 | 6 |
 | `rink` | 아이스링크 | 20 |
+| `house` | 둘만의 집 (대화 신청이 수락된 두 사람만) | 2 |
 
 - 정원이 차도 거부하지 않는다. 같은 구역에서 번호가 가장 작은 빈자리 있는 방에 배정, 모두 차면 새 방(cafe 2, cafe 3 ...)을 만든다.
 - 빈 방은 삭제하되 1번 방은 유지한다.
@@ -180,7 +186,7 @@
   "capacity": 4,
   "count": 2,
   "users": [
-    { "userId": 12, "nickname": "산타#2", "avatar": "blue", "acc": "scarf",
+    { "userId": 12, "nickname": "산타#2", "avatar": "blue", "acc": "scarf", "tags": ["영화", "고양이"],
       "x": 120, "y": 200, "dir": "down", "moving": false, "sit": false, "channel": 0 },
     { "userId": 15, "nickname": "루돌프", "avatar": "pink", "acc": "none",
       "x": 88, "y": 140, "dir": "left", "moving": false, "sit": true, "channel": 0 }
@@ -290,6 +296,53 @@ error 예: `"카페 안에서만 앉을 수 있어요"`, `"없는 테이블이�
 { "type": "table_mode_result", "ok": false, "error": "방장만 고를 수 있어요" }
 ```
 error 예: `"방장만 고를 수 있어요"`, `"두 명 이상 앉으면 고를 수 있어요"`, `"테이블에 앉은 뒤 고를 수 있어요"`
+
+### 프로필, 대화 신청, 둘만의 집
+
+흐름: 마을의 "대화의 집" 앞에서 플레이어 목록(`players`) → 프로필과 태그를 보고 `talk_request` → 상대 화면에 수락/거절(`talk_request`) → 수락(`talk_respond`) 하면 두 사람에게 `talk_matched` (집 번호) → 각자 집으로 이동해 `join_zone {zone:"house"}` → 같은 집(방)에 둘만 들어감 → 겹치는 태그 버튼으로 `house_topic`.
+
+- 닉네임 색: 프론트가 내 태그와 상대 태그(`zone_state.users[].tags`, `players_result`)의 유사도로 칠한다. 서버는 태그만 준다.
+- 집 안의 채팅은 일반 `chat` 을 쓴다 (방이 둘만의 것이라 둘에게만 간다).
+- 한 사람은 답을 기다리는 신청을 하나만 보낼 수 있고, 신청은 30초 뒤 만료된다.
+- 연결은 둘 중 한 명이 다른 사람과 새로 이어지거나 접속이 끊기면 끝나고, 남은 사람에게 `talk_ended` 가 간다. 집에서 나왔다가 다시 들어가는 것은 연결이 살아 있는 동안 언제든 된다.
+
+| type | 예시 | 설명 |
+|---|---|---|
+| `players` | `{ "type": "players" }` | 접속 중인 다른 사람 목록 요청 → `players_result` |
+| `talk_request` | `{ "type": "talk_request", "to": 15 }` | 대화 신청 → `talk_request_result` |
+| `talk_respond` | `{ "type": "talk_respond", "requestId": 3, "accept": true }` | 받은 신청에 답 → `talk_respond_result` |
+| `house_topic` | `{ "type": "house_topic", "tag": "고양이" }` | 집 안에서만. 그 태그의 질문을 두 사람에게. `tag` 를 비우면 두 사람 태그 중 아무거나. 2초 안에 다시 보내면 무시 |
+| `join_zone` | `{ "type": "join_zone", "zone": "house", "x": 128, "y": 150 }` | 이어진 상대가 없으면 `error` `NOT_MATCHED` |
+
+#### players_result
+```json
+{ "type": "players_result", "partner": 15,
+  "players": [ { "userId": 15, "nickname": "루돌프", "avatar": "pink", "acc": "none",
+                 "tags": ["영화", "고양이"], "bio": "붕어빵은 팥파", "zone": "cafe" } ] }
+```
+`partner`: 지금 이어져 있는 상대 `userId` (없으면 `null`). `zone`: 지금 있는 구역 (방 밖이면 `null`).
+
+#### talk_request_result / talk_request / talk_declined
+```json
+{ "type": "talk_request_result", "ok": true, "error": null, "requestId": 3, "to": 15 }
+{ "type": "talk_request", "requestId": 3, "expiresAt": 1766610221000,
+  "from": { "userId": 12, "nickname": "산타#2", "avatar": "blue", "acc": "scarf", "tags": ["영화"], "bio": "" } }
+{ "type": "talk_declined", "userId": 15, "nickname": "루돌프" }
+```
+error 예: `"답을 기다리는 신청이 있어요"`, `"상대가 먼저 신청했어요. 수락해 보세요!"`, `"이미 함께 대화하기로 했어요..."`, `"지금 접속해 있지 않은 사람이에요"`
+
+#### talk_respond_result / talk_matched / talk_ended
+```json
+{ "type": "talk_respond_result", "ok": false, "error": "신청이 만료됐거나 취소됐어요" }
+{ "type": "talk_matched", "house": 4, "partner": { "userId": 15, "nickname": "루돌프", "avatar": "pink", "acc": "none", "tags": ["영화", "고양이"], "bio": "" } }
+{ "type": "talk_ended", "userId": 15, "nickname": "루돌프" }
+```
+`talk_matched` 는 두 사람 모두에게 (각자 상대 프로필).
+
+#### house_topic
+```json
+{ "type": "house_topic", "tag": "고양이", "text": "고양이 이름을 짓는다면 뭐라고 할래요?", "userId": 12, "nickname": "산타#2" }
+```
 
 ### 눈 놀이 (town)
 

@@ -12,7 +12,7 @@ import com.xmasvillage.zone.ZoneProperties;
 
 class RoomManagerTest {
 
-	RoomManager manager = new RoomManager(new ZoneProperties(Map.of("cafe", 2, "town", 20)));
+	RoomManager manager = new RoomManager(new ZoneProperties(Map.of("cafe", 2, "town", 20, "house", 2)));
 
 	RoomUser user(String id) {
 		return new RoomUser(id, id.hashCode(), id, "blue", "none");
@@ -63,5 +63,18 @@ class RoomManagerTest {
 		RoomManager.JoinResult r = manager.join("cafe", user("a"));
 		assertThat(r.left()).isNull();
 		assertThat(r.joined().users()).hasSize(1);
+	}
+
+	@Test
+	void joinRoomPutsPairInTheirOwnRoom() {
+		manager.join("town", user("a"));
+		manager.joinRoom("house", 7, user("a"));
+		manager.joinRoom("house", 7, user("b"));
+		manager.joinRoom("house", 8, user("c"));
+		assertThat(manager.sessionsIn("house", 7)).containsExactly("a", "b");
+		assertThat(manager.sessionsIn("house", 8)).containsExactly("c");
+		assertThat(manager.sessionsIn("town", 1)).isEmpty();
+		manager.leave("c");
+		assertThat(manager.sessionsIn("house", 8)).isEmpty(); // 빈 집은 사라짐
 	}
 }

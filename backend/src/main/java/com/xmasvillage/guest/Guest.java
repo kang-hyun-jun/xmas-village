@@ -29,6 +29,14 @@ public class Guest {
 	@Column(length = 10)
 	private String acc;
 
+	/** 한 줄 소개 */
+	@Column(length = 60)
+	private String bio;
+
+	/** 프로필 태그 (Profiles.TAGS, 쉼표로 구분) */
+	@Column(length = 200)
+	private String tags;
+
 	@Column(nullable = false, unique = true, length = 36)
 	private String token;
 
@@ -39,9 +47,15 @@ public class Guest {
 	}
 
 	public Guest(String nickname, String avatar, String acc, String token) {
+		this(nickname, avatar, acc, java.util.List.of(), "", token);
+	}
+
+	public Guest(String nickname, String avatar, String acc, java.util.List<String> tags, String bio, String token) {
 		this.nickname = nickname;
 		this.avatar = avatar;
 		this.acc = acc;
+		this.tags = Profiles.join(tags);
+		this.bio = bio;
 		this.token = token;
 		this.createdAt = Instant.now();
 	}
@@ -60,6 +74,14 @@ public class Guest {
 
 	public String getAcc() {
 		return acc == null ? "none" : acc;
+	}
+
+	public java.util.List<String> getTags() {
+		return Profiles.split(tags);
+	}
+
+	public String getBio() {
+		return bio == null ? "" : bio;
 	}
 
 	public String getToken() {

@@ -27,7 +27,8 @@ public class TokenHandshakeInterceptor implements HandshakeInterceptor {
 			Map<String, Object> attributes) {
 		String token = UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams().getFirst("token");
 		return guestService.findByToken(token).map(g -> {
-			attributes.put(GuestPrincipal.ATTR, new GuestPrincipal(g.getId(), g.getNickname(), g.getAvatar(), g.getAcc()));
+			attributes.put(GuestPrincipal.ATTR, new GuestPrincipal(g.getId(), g.getNickname(), g.getAvatar(), g.getAcc(),
+					g.getTags(), g.getBio()));
 			return true;
 		}).orElseGet(() -> {
 			response.setStatusCode(HttpStatus.UNAUTHORIZED);

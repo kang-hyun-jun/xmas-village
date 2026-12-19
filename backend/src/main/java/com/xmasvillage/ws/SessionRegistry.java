@@ -41,6 +41,11 @@ public class SessionRegistry {
 		sessionByGuest.remove(guestId, sessionId);
 	}
 
+	/** 게스트의 현재 세션 id (접속 중이 아니면 null) */
+	public String sessionIdOf(long guestId) {
+		return sessionByGuest.get(guestId);
+	}
+
 	/** 접속 중인 사람 수 */
 	public int count() {
 		return sessionByGuest.size();

@@ -25,6 +25,8 @@ import com.xmasvillage.snow.SnowField;
 import com.xmasvillage.zone.RoomManager;
 import com.xmasvillage.zone.RoomState;
 import com.xmasvillage.zone.RoomUser;
+import com.xmasvillage.talk.TagTopics;
+import com.xmasvillage.talk.TalkMatcher;
 
 /**
  * 클라이언트 → 서버: join_zone, leave_zone, move, chat, emote, trick, dj_channel, time,
@@ -53,10 +55,19 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 	private final BannedWordFilter bannedWordFilter;
 	private final CafeTables tables;
 	private final SnowField snow;
+	private final TalkMatcher talk;
+	private final TagTopics tagTopics;
 	private final Map<String, PlayerState> players = new ConcurrentHashMap<>();
+	/** sessionId -> 접속자 (플레이어 목록용) */
+	private final Map<String, GuestPrincipal> online = new ConcurrentHashMap<>();
+	/** 집 번호 -> 마지막 주제 시각 (연타 방지) */
+	private final Map<Integer, Long> houseTopicAt = new ConcurrentHashMap<>();
 
 	public VillageWebSocketHandler(ObjectMapper objectMapper, SessionRegistry sessions, RoomManager rooms,
-			NicknameRegistry nicknames, BannedWordFilter bannedWordFilter, CafeTables tables, SnowField snow) {
+			NicknameRegistry nicknames, BannedWordFilter bannedWordFilter, CafeTables tables, SnowField snow,
+			TalkMatcher talk, TagTopics tagTopics) {
+		this.talk = talk;
+		this.tagTopics = tagTopics;
 		this.tables = tables;
 		this.snow = snow;
 		this.objectMapper = objectMapper;
@@ -71,6 +82,7 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		GuestPrincipal guest = principal(session);
 		nicknames.connected(guest.nickname());
 		players.put(session.getId(), new PlayerState());
+		online.put(session.getId(), guest);
 		WebSocketSession safe = new ConcurrentWebSocketSessionDecorator(session, 5_000, 256 * 1024);
 		WebSocketSession previous = sessions.register(guest.userId(), safe);
 		if (previous != null && previous.isOpen()) {
@@ -127,6 +139,10 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 			case "snowman_hit" -> snowmanHit(session, node.path("id"));
 			case "snow_throw" -> snowThrow(session, node);
 			case "snow_hit" -> snowHit(session, node.path("target"));
+			case "players" -> playerList(session);
+			case "talk_request" -> talkRequest(session, node.path("to"));
+			case "talk_respond" -> talkRespond(session, node.path("requestId"), node.path("accept").asBoolean(false));
+			case "house_topic" -> houseTopic(session, node.path("tag").asText(""));
 			case "time" -> sessions.send(session.getId(), Map.of("type", "time", "serverTime", System.currentTimeMillis()));
 			default -> sendError(session, "INVALID_MESSAGE", "알 수 없는 type 입니다: " + type);
 		}
@@ -140,6 +156,14 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		broadcastState(left);
 		systemChat(left, guest.nickname() + "님이 나갔어요");
 		players.remove(session.getId());
+		online.remove(session.getId());
+		// 새 연결로 교체된 경우가 아니면 대화 연결도 끝
+		if (session.getId().equals(sessions.sessionIdOf(guest.userId()))) {
+			Long partner = talk.disconnect(guest.userId());
+			if (partner != null) {
+				sendToUser(partner, Map.of("type", "talk_ended", "userId", guest.userId(), "nickname", guest.nickname()));
+			}
+		}
 		sessions.unregister(guest.userId(), session.getId());
 		nicknames.disconnected(guest.nickname());
 		broadcastOnline();
@@ -152,6 +176,10 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 			return;
 		}
 		GuestPrincipal g = principal(session);
+		if (TalkMatcher.ZONE.equals(zone) && talk.houseOf(g.userId()) == null) {
+			sendError(session, "NOT_MATCHED", "대화 신청이 수락되어야 집에 들어갈 수 있어요");
+			return;
+		}
 		PlayerState me = players.get(session.getId());
 		RoomState before = rooms.currentRoom(session.getId());
 		boolean moving = before == null || !before.zone().equals(zone);
@@ -159,8 +187,18 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 			tables.leave(session.getId(), g.nickname(), System.currentTimeMillis());
 			me.enterZone(zone, coord(node.path("x")), coord(node.path("y")));
 		}
-		RoomManager.JoinResult result = rooms.join(zone,
-				new RoomUser(session.getId(), g.userId(), g.nickname(), g.avatar(), g.acc()));
+		RoomUser user = new RoomUser(session.getId(), g.userId(), g.nickname(), g.avatar(), g.acc());
+		RoomManager.JoinResult result;
+		if (TalkMatcher.ZONE.equals(zone)) {
+			Integer house = talk.houseOf(g.userId());
+			if (house == null) {
+				sendError(session, "NOT_MATCHED", "대화 신청이 수락되어야 집에 들어갈 수 있어요");
+				return;
+			}
+			result = rooms.joinRoom(zone, house, user);
+		} else {
+			result = rooms.join(zone, user);
+		}
 		broadcastState(result.left());
 		systemChat(result.left(), g.nickname() + "님이 나갔어요");
 		broadcastState(result.joined());
@@ -380,6 +418,133 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		return text;
 	}
 
+	// ---- 프로필 목록, 1:1 대화 신청, 둘만의 집 ----
+
+	private void sendToUser(long userId, Object payload) {
+		String sid = sessions.sessionIdOf(userId);
+		if (sid != null) {
+			sessions.send(sid, payload);
+		}
+	}
+
+	private GuestPrincipal onlineUser(long userId) {
+		String sid = sessions.sessionIdOf(userId);
+		return sid == null ? null : online.get(sid);
+	}
+
+	/** 접속 중인 다른 사람들의 프로필과 지금 있는 곳 */
+	private void playerList(WebSocketSession session) {
+		long me = principal(session).userId();
+		List<Map<String, Object>> list = new java.util.ArrayList<>();
+		online.forEach((sid, g) -> {
+			if (g.userId() == me || !sid.equals(sessions.sessionIdOf(g.userId()))) {
+				return;
+			}
+			Map<String, Object> p = new LinkedHashMap<>(g.profile());
+			RoomState room = rooms.currentRoom(sid);
+			p.put("zone", room == null ? null : room.zone());
+			list.add(p);
+		});
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("type", "players_result");
+		payload.put("players", list);
+		payload.put("partner", talk.partnerOf(me));
+		sessions.send(session.getId(), payload);
+	}
+
+	private void talkRequest(WebSocketSession session, JsonNode toNode) {
+		GuestPrincipal g = principal(session);
+		GuestPrincipal target = toNode.canConvertToLong() ? onlineUser(toNode.asLong()) : null;
+		TalkMatcher.RequestResult r = target == null
+				? new TalkMatcher.RequestResult(false, "지금 접속해 있지 않은 사람이에요", null)
+				: talk.request(g.userId(), target.userId(), System.currentTimeMillis());
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("type", "talk_request_result");
+		result.put("ok", r.ok());
+		result.put("error", r.error());
+		result.put("requestId", r.ok() ? r.request().id() : null);
+		result.put("to", toNode.canConvertToLong() ? toNode.asLong() : null);
+		sessions.send(session.getId(), result);
+		if (r.ok()) {
+			Map<String, Object> ask = new LinkedHashMap<>();
+			ask.put("type", "talk_request");
+			ask.put("requestId", r.request().id());
+			ask.put("from", g.profile());
+			ask.put("expiresAt", r.request().createdAt() + TalkMatcher.REQUEST_TTL_MS);
+			sendToUser(target.userId(), ask);
+		}
+	}
+
+	private void talkRespond(WebSocketSession session, JsonNode idNode, boolean accept) {
+		GuestPrincipal g = principal(session);
+		TalkMatcher.Response r = idNode.canConvertToLong()
+				? talk.respond(g.userId(), idNode.asLong(), accept, System.currentTimeMillis())
+				: new TalkMatcher.Response(TalkMatcher.Status.GONE, null, 0, List.of());
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("type", "talk_respond_result");
+		result.put("ok", r.status() != TalkMatcher.Status.GONE);
+		result.put("error", r.status() == TalkMatcher.Status.GONE ? "신청이 만료됐거나 취소됐어요" : null);
+		sessions.send(session.getId(), result);
+		if (r.status() == TalkMatcher.Status.DECLINED) {
+			sendToUser(r.request().from(), Map.of("type", "talk_declined", "userId", g.userId(), "nickname", g.nickname()));
+			return;
+		}
+		if (r.status() != TalkMatcher.Status.MATCHED) {
+			return;
+		}
+		for (long[] e : r.ended()) {
+			GuestPrincipal lost = onlineUser(e[1]);
+			sendToUser(e[0], Map.of("type", "talk_ended", "userId", e[1], "nickname", lost == null ? "" : lost.nickname()));
+		}
+		GuestPrincipal from = onlineUser(r.request().from());
+		if (from == null) {
+			talk.disconnect(r.request().from());
+			sessions.send(session.getId(), Map.of("type", "talk_ended", "userId", r.request().from(), "nickname", ""));
+			return;
+		}
+		sendToUser(from.userId(), Map.of("type", "talk_matched", "house", r.house(), "partner", g.profile()));
+		sendToUser(g.userId(), Map.of("type", "talk_matched", "house", r.house(), "partner", from.profile()));
+	}
+
+	/** 집 안에서 태그 버튼: 그 태그의 질문을 두 사람에게. tag 가 비면 두 사람 태그 중에서 아무거나 */
+	private void houseTopic(WebSocketSession session, String tag) {
+		RoomState room = rooms.currentRoom(session.getId());
+		GuestPrincipal g = principal(session);
+		if (room == null || !TalkMatcher.ZONE.equals(room.zone())) {
+			sendError(session, "NOT_IN_HOUSE", "집 안에서만 주제를 받을 수 있어요");
+			return;
+		}
+		long now = System.currentTimeMillis();
+		Long last = houseTopicAt.get(room.room());
+		if (last != null && now - last < 2_000) {
+			return; // 연타는 조용히 무시
+		}
+		java.util.Random random = new java.util.Random();
+		String pickTag = tag;
+		if (pickTag.isBlank()) {
+			java.util.Set<String> pool = new java.util.LinkedHashSet<>(g.tags());
+			Long partner = talk.partnerOf(g.userId());
+			GuestPrincipal p = partner == null ? null : onlineUser(partner);
+			if (p != null) {
+				pool.addAll(p.tags());
+			}
+			List<String> candidates = (pool.isEmpty() ? com.xmasvillage.guest.Profiles.TAGS : List.copyOf(pool));
+			pickTag = candidates.get(random.nextInt(candidates.size()));
+		}
+		if (!tagTopics.has(pickTag)) {
+			sendError(session, "TAG_INVALID", "없는 태그예요: " + pickTag);
+			return;
+		}
+		houseTopicAt.put(room.room(), now);
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("type", "house_topic");
+		payload.put("tag", pickTag);
+		payload.put("text", tagTopics.pick(room.room(), pickTag, random));
+		payload.put("userId", g.userId());
+		payload.put("nickname", g.nickname());
+		sessions.sendTo(room.sessionIds(), payload);
+	}
+
 	/** 방에 남은 사람들에게 zone_state 전송 */
 	private void broadcastState(RoomState state) {
 		if (state == null || state.users().isEmpty()) {
@@ -388,8 +553,12 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		List<Map<String, Object>> users = state.users().stream()
 				.map(u -> {
 					PlayerState p = players.get(u.sessionId());
-					return p == null ? Map.<String, Object>of("userId", u.userId(), "nickname", u.nickname())
-							: p.view(u);
+					Map<String, Object> view = new LinkedHashMap<>(p == null
+							? Map.<String, Object>of("userId", u.userId(), "nickname", u.nickname())
+							: p.view(u));
+					GuestPrincipal who = online.get(u.sessionId());
+					view.put("tags", who == null ? List.of() : who.tags());
+					return view;
 				})
 				.toList();
 		Map<String, Object> payload = new LinkedHashMap<>();

@@ -83,6 +83,27 @@ public class RoomManager {
 		return new JoinResult(left, snapshot(zone, target));
 	}
 
+	/**
+	 * 정해진 번호의 방에 들어간다 (둘만의 집처럼 비공개 방). 방이 없으면 만들고, 정원은 보지 않는다.
+	 * 이미 그 방에 있으면 이동하지 않는다 (left = null).
+	 */
+	public synchronized JoinResult joinRoom(String zone, int number, RoomUser user) {
+		if (!isValidZone(zone)) {
+			throw new IllegalArgumentException("unknown zone: " + zone);
+		}
+		String sessionId = user.sessionId();
+		Room current = roomOf.get(sessionId);
+		if (zone.equals(zoneOf.get(sessionId)) && current != null && current.number == number) {
+			return new JoinResult(null, snapshot(zone, current));
+		}
+		RoomState left = leaveInternal(sessionId);
+		Room target = zones.get(zone).computeIfAbsent(number, Room::new);
+		target.members.put(sessionId, user);
+		zoneOf.put(sessionId, zone);
+		roomOf.put(sessionId, target);
+		return new JoinResult(left, snapshot(zone, target));
+	}
+
 	/** 방에서 나온다. 나온 방의 (남은 사람 기준) 상태를 돌려주고, 방에 없었으면 null. */
 	public synchronized RoomState leave(String sessionId) {
 		return leaveInternal(sessionId);
