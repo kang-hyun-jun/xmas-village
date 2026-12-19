@@ -41,6 +41,11 @@ public class SessionRegistry {
 		sessionByGuest.remove(guestId, sessionId);
 	}
 
+	/** 접속 중인 사람 수 */
+	public int count() {
+		return sessionByGuest.size();
+	}
+
 	public void send(String sessionId, Object payload) {
 		WebSocketSession s = sessions.get(sessionId);
 		if (s != null) {

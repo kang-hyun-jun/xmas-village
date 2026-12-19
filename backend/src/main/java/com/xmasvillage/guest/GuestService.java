@@ -14,7 +14,6 @@ import com.xmasvillage.common.Texts;
 public class GuestService {
 
 	private static final int NICKNAME_MAX = 8;
-	private static final int AVATAR_MAX = 30;
 
 	private final GuestRepository guestRepository;
 	private final NicknameRegistry nicknameRegistry;
@@ -40,12 +39,16 @@ public class GuestService {
 			throw ApiException.badRequest("BANNED_WORD", "사용할 수 없는 단어가 포함되어 있습니다.");
 		}
 		String avatar = req.avatar() == null ? "" : req.avatar().strip();
-		if (avatar.isEmpty() || avatar.length() > AVATAR_MAX) {
-			throw ApiException.badRequest("AVATAR_INVALID", "아바타를 선택해 주세요.");
+		if (!Avatars.COLORS.contains(avatar)) {
+			throw ApiException.badRequest("AVATAR_INVALID", "avatar 는 " + String.join(", ", Avatars.COLORS) + " 중 하나여야 합니다.");
+		}
+		String acc = req.acc() == null || req.acc().isBlank() ? "none" : req.acc().strip();
+		if (!Avatars.ACCESSORIES.contains(acc)) {
+			throw ApiException.badRequest("AVATAR_INVALID", "acc 는 none, glasses, scarf 중 하나여야 합니다.");
 		}
 
 		String displayName = nicknameRegistry.reserve(nickname);
-		Guest guest = guestRepository.save(new Guest(displayName, avatar, UUID.randomUUID().toString()));
+		Guest guest = guestRepository.save(new Guest(displayName, avatar, acc, UUID.randomUUID().toString()));
 		return GuestResponse.from(guest);
 	}
 

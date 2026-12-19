@@ -21,8 +21,13 @@ public class Guest {
 	@Column(nullable = false, length = 20)
 	private String nickname;
 
+	/** 캐릭터 색 (Avatars.COLORS) */
 	@Column(nullable = false, length = 30)
 	private String avatar;
+
+	/** 액세서리 (Avatars.ACCESSORIES) */
+	@Column(length = 10)
+	private String acc;
 
 	@Column(nullable = false, unique = true, length = 36)
 	private String token;
@@ -33,9 +38,10 @@ public class Guest {
 	protected Guest() {
 	}
 
-	public Guest(String nickname, String avatar, String token) {
+	public Guest(String nickname, String avatar, String acc, String token) {
 		this.nickname = nickname;
 		this.avatar = avatar;
+		this.acc = acc;
 		this.token = token;
 		this.createdAt = Instant.now();
 	}
@@ -50,6 +56,10 @@ public class Guest {
 
 	public String getAvatar() {
 		return avatar;
+	}
+
+	public String getAcc() {
+		return acc == null ? "none" : acc;
 	}
 
 	public String getToken() {

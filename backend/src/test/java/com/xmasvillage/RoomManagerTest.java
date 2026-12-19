@@ -15,7 +15,7 @@ class RoomManagerTest {
 	RoomManager manager = new RoomManager(new ZoneProperties(Map.of("cafe", 2, "plaza", 20)));
 
 	RoomUser user(String id) {
-		return new RoomUser(id, id.hashCode(), id, "a");
+		return new RoomUser(id, id.hashCode(), id, "blue", "none");
 	}
 
 	@Test

@@ -19,9 +19,11 @@ app:
   zones:
     # 구역별 방 정원. 구역 목록도 이 키로 정해진다
     capacity:
-      plaza: 20
+      lodge: 20   # 벽난로 오두막 (스폰)
+      town: 30    # 눈 덮인 마을
       cafe: 4
-      lounge: 6
+      dj: 6       # DJ 라운지
+      plaza: 20   # 광장 (트리)
   moderation:
     # 금칙어 목록 (공백 무시, 대소문자 무시 포함 검사). 필요하면 여기에 추가
     banned-words:

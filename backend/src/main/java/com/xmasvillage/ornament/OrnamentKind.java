@@ -4,8 +4,9 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 
+/** 프론트 shared/types.ts 의 ORNAMENTS 와 같은 값 */
 public enum OrnamentKind {
-	STAR, BELL, SOCK, LETTER;
+	BALL, GOLD, BELL, CANDY, GIFT, BOW, STOCKING, CANDLE, WREATH;
 
 	public String value() {
 		return name().toLowerCase(Locale.ROOT);
