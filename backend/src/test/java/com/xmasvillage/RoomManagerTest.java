@@ -12,7 +12,7 @@ import com.xmasvillage.zone.ZoneProperties;
 
 class RoomManagerTest {
 
-	RoomManager manager = new RoomManager(new ZoneProperties(Map.of("cafe", 2, "plaza", 20)));
+	RoomManager manager = new RoomManager(new ZoneProperties(Map.of("cafe", 2, "town", 20)));
 
 	RoomUser user(String id) {
 		return new RoomUser(id, id.hashCode(), id, "blue", "none");
@@ -51,10 +51,10 @@ class RoomManagerTest {
 	void movingToAnotherZoneLeavesPreviousRoom() {
 		manager.join("cafe", user("a"));
 		manager.join("cafe", user("b"));
-		RoomManager.JoinResult r = manager.join("plaza", user("a"));
+		RoomManager.JoinResult r = manager.join("town", user("a"));
 		assertThat(r.left().zone()).isEqualTo("cafe");
 		assertThat(r.left().users()).extracting(RoomUser::sessionId).containsExactly("b");
-		assertThat(r.joined().zone()).isEqualTo("plaza");
+		assertThat(r.joined().zone()).isEqualTo("town");
 	}
 
 	@Test
