@@ -150,6 +150,11 @@
 | `table_chat` | `{ "type": "table_chat", "text": "안녕하세요" }` | 같은 테이블 사람끼리만. 규칙은 `chat` 과 같음 (80자, 도배 방지 공유) |
 | `table_mode` | `{ "type": "table_mode", "mode": "balance" }` | **방장만**. `balance`(밸런스 게임) 또는 `topic`(주제 추천)을 골라 새 카드 받기. 2명 이상일 때만. 다시 보내면 새 카드. `table_mode_result` 로 응답 |
 | `table_vote` | `{ "type": "table_vote", "choice": 0 }` | 밸런스 게임 투표 (0 또는 1). 마감(`deadline`) 전까지 다시 보내면 바뀜, 마감 뒤에는 무시 |
+| `snow_roll` | `{ "type": "snow_roll", "size": 3.5 }` | 눈 굴리는 중 (굴린 초, 0 = 멈춤). `town` 에서만. 0.2초에 1개까지 (넘으면 조용히 무시, 0 은 항상 받음) |
+| `snowman_make` | `{ "type": "snowman_make", "x": 254, "y": 429 }` | 눈사람 만들기 (10초 굴린 자리). `town` 에서만, 한 사람 8초에 1개, 방마다 최대 40개 |
+| `snowman_hit` | `{ "type": "snowman_hit", "id": 7 }` | 눈사람 치기. 10번이면 부서짐. 한 사람 0.08초에 1번까지 |
+| `snow_throw` | `{ "type": "snow_throw", "x": 200, "y": 430, "tx": 320, "ty": 410 }` | 눈덩이 던지기 (출발 → 도착 지점). `town` 에서만, 0.25초에 1개까지 |
+| `snow_hit` | `{ "type": "snow_hit", "target": 15 }` | 내가 던진 눈덩이가 `target` 에 맞음. 같은 방 사람만, 0.25초에 1개까지 |
 
 ### 서버 → 클라이언트
 
@@ -285,6 +290,55 @@ error 예: `"카페 안에서만 앉을 수 있어요"`, `"없는 테이블이�
 { "type": "table_mode_result", "ok": false, "error": "방장만 고를 수 있어요" }
 ```
 error 예: `"방장만 고를 수 있어요"`, `"두 명 이상 앉으면 고를 수 있어요"`, `"테이블에 앉은 뒤 고를 수 있어요"`
+
+### 눈 놀이 (town)
+
+- `town` 구역의 방마다 눈사람 목록을 서버가 가진다 (메모리, 재시작하면 사라짐).
+- 눈사람은 만든 지 **10분** 뒤 녹아서 사라진다 (`snowman_removed`, `reason: "melted"`). 클라이언트는 마지막 1분 동안 줄어드는 모습을 그린다.
+- 누구든 `snowman_hit` 10번이면 부서진다 (`reason: "broken"`).
+- 눈덩이 개수(최대 5개)는 클라이언트가 센다. 서버는 던지기·맞기를 같은 방에 전달만 한다. 맞은 사람은 1.5초 동안 절반 속도 (클라이언트 처리).
+- `town` 에 들어오면 `zone_state.snowmen` 으로 지금 있는 눈사람을 받는다.
+
+`zone_state` (town 일 때 추가):
+```json
+{ "snowmen": [ { "id": 7, "x": 254, "y": 429, "hits": 3, "createdAt": 1766610191000 } ] }
+```
+
+#### player_rolling
+같은 방의 다른 사람이 굴리는 중 (보낸 사람 제외). `size` 0 이면 멈춤.
+```json
+{ "type": "player_rolling", "userId": 15, "size": 3.5 }
+```
+
+#### snowman_added
+눈사람이 생기면 그 방 전원에게 (만든 사람 포함).
+```json
+{ "type": "snowman_added", "userId": 15, "snowman": { "id": 7, "x": 254, "y": 429, "hits": 0, "createdAt": 1766610191000 } }
+```
+
+#### snowman_state
+눈사람이 맞으면 그 방 전원에게 (친 사람 포함).
+```json
+{ "type": "snowman_state", "id": 7, "hits": 4 }
+```
+
+#### snowman_removed
+부서지거나 녹으면 그 방 전원에게.
+```json
+{ "type": "snowman_removed", "id": 7, "reason": "broken" }
+```
+
+#### snow_thrown
+같은 방의 다른 사람이 던짐 (보낸 사람 제외).
+```json
+{ "type": "snow_thrown", "userId": 15, "x": 200, "y": 430, "tx": 320, "ty": 410 }
+```
+
+#### player_hit
+누가 눈덩이에 맞으면 그 방 전원에게. `userId` 가 맞은 사람, `by` 가 던진 사람.
+```json
+{ "type": "player_hit", "userId": 12, "by": 15 }
+```
 
 #### ornament_added
 누군가 장식을 달면 모든 접속자에게 (방과 무관).

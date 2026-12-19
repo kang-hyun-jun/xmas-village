@@ -12,6 +12,12 @@ public class PlayerState {
 
 	final RateLimiter chatLimiter = RateLimiter.chat();
 	final RateLimiter emoteLimiter = RateLimiter.emote();
+	// 눈 놀이 (town)
+	final RateLimiter rollLimiter = new RateLimiter(200, 1_000, 5);
+	final RateLimiter snowmanLimiter = new RateLimiter(8_000, 8_000, 1);
+	final RateLimiter snowmanHitLimiter = new RateLimiter(80, 1_000, 12);
+	final RateLimiter throwLimiter = new RateLimiter(250, 1_000, 4);
+	final RateLimiter snowHitLimiter = new RateLimiter(250, 1_000, 4);
 
 	private double x = 100;
 	private double y = 100;

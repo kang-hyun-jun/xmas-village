@@ -21,15 +21,17 @@ import com.xmasvillage.cafe.CafeTables;
 import com.xmasvillage.common.BannedWordFilter;
 import com.xmasvillage.common.Texts;
 import com.xmasvillage.guest.NicknameRegistry;
+import com.xmasvillage.snow.SnowField;
 import com.xmasvillage.zone.RoomManager;
 import com.xmasvillage.zone.RoomState;
 import com.xmasvillage.zone.RoomUser;
 
 /**
  * 클라이언트 → 서버: join_zone, leave_zone, move, chat, emote, trick, dj_channel, time,
- * table_sit, table_leave, table_chat, table_mode, table_vote
+ * table_sit, table_leave, table_chat, table_mode, table_vote, snow_roll, snowman_make, snowman_hit, snow_throw, snow_hit
  * 서버 → 클라이언트: welcome, online, zone_state, player_moved, player_emote, player_trick, player_updated, chat, time,
  * table_sit_result, table_mode_result, table_state, table_chat, table_topic,
+ * player_rolling, snowman_added, snowman_state, snowman_removed, snow_thrown, player_hit,
  * ornament_added(OrnamentController 에서), error
  * 자세한 형식은 docs/api.md
  */
@@ -50,11 +52,13 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 	private final NicknameRegistry nicknames;
 	private final BannedWordFilter bannedWordFilter;
 	private final CafeTables tables;
+	private final SnowField snow;
 	private final Map<String, PlayerState> players = new ConcurrentHashMap<>();
 
 	public VillageWebSocketHandler(ObjectMapper objectMapper, SessionRegistry sessions, RoomManager rooms,
-			NicknameRegistry nicknames, BannedWordFilter bannedWordFilter, CafeTables tables) {
+			NicknameRegistry nicknames, BannedWordFilter bannedWordFilter, CafeTables tables, SnowField snow) {
 		this.tables = tables;
+		this.snow = snow;
 		this.objectMapper = objectMapper;
 		this.sessions = sessions;
 		this.rooms = rooms;
@@ -118,6 +122,11 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 					tables.vote(session.getId(), node.path("choice").asInt(), System.currentTimeMillis());
 				}
 			}
+			case "snow_roll" -> snowRoll(session, node.path("size"));
+			case "snowman_make" -> snowmanMake(session, node);
+			case "snowman_hit" -> snowmanHit(session, node.path("id"));
+			case "snow_throw" -> snowThrow(session, node);
+			case "snow_hit" -> snowHit(session, node.path("target"));
 			case "time" -> sessions.send(session.getId(), Map.of("type", "time", "serverTime", System.currentTimeMillis()));
 			default -> sendError(session, "INVALID_MESSAGE", "알 수 없는 type 입니다: " + type);
 		}
@@ -225,6 +234,88 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 				Map.of("type", "player_trick", "userId", principal(session).userId(), "trick", trick));
 	}
 
+	/** town 방이면 그 방, 아니면 null */
+	private RoomState townRoom(WebSocketSession session) {
+		RoomState room = rooms.currentRoom(session.getId());
+		return room != null && SnowField.ZONE.equals(room.zone()) ? room : null;
+	}
+
+	/** 눈 굴리는 중 (size 0 = 멈춤): 같은 방 다른 사람에게 */
+	private void snowRoll(WebSocketSession session, JsonNode sizeNode) {
+		RoomState room = townRoom(session);
+		if (room == null || !sizeNode.isNumber()) {
+			return;
+		}
+		double size = Math.min(10, Math.max(0, sizeNode.asDouble()));
+		if (size > 0 && !players.get(session.getId()).rollLimiter.tryAcquire(System.currentTimeMillis())) {
+			return; // 멈춤(0)은 항상 전달해서 남의 화면에 공이 남지 않게
+		}
+		sessions.sendTo(others(room, session),
+				Map.of("type", "player_rolling", "userId", principal(session).userId(), "size", size));
+	}
+
+	private void snowmanMake(WebSocketSession session, JsonNode node) {
+		RoomState room = townRoom(session);
+		if (room == null || !node.path("x").isNumber() || !node.path("y").isNumber()
+				|| !players.get(session.getId()).snowmanLimiter.tryAcquire(System.currentTimeMillis())) {
+			return;
+		}
+		SnowField.Snowman s = snow.make(room.room(), node.path("x").asDouble(), node.path("y").asDouble(),
+				System.currentTimeMillis());
+		if (s == null) {
+			sendError(session, "TOO_MANY_SNOWMEN", "마을에 눈사람이 너무 많아요. 하나 부숴 주세요.");
+			return;
+		}
+		sessions.sendTo(room.sessionIds(),
+				Map.of("type", "snowman_added", "userId", principal(session).userId(), "snowman", s.view()));
+	}
+
+	private void snowmanHit(WebSocketSession session, JsonNode idNode) {
+		RoomState room = townRoom(session);
+		if (room == null || !idNode.canConvertToLong()
+				|| !players.get(session.getId()).snowmanHitLimiter.tryAcquire(System.currentTimeMillis())) {
+			return;
+		}
+		SnowField.Hit h = snow.hit(room.room(), idNode.asLong());
+		if (h == null) {
+			return;
+		}
+		sessions.sendTo(room.sessionIds(), h.broken()
+				? Map.of("type", "snowman_removed", "id", h.id(), "reason", "broken")
+				: Map.of("type", "snowman_state", "id", h.id(), "hits", h.hits()));
+	}
+
+	private void snowThrow(WebSocketSession session, JsonNode node) {
+		RoomState room = townRoom(session);
+		if (room == null || !node.path("x").isNumber() || !node.path("y").isNumber()
+				|| !node.path("tx").isNumber() || !node.path("ty").isNumber()
+				|| !players.get(session.getId()).throwLimiter.tryAcquire(System.currentTimeMillis())) {
+			return;
+		}
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("type", "snow_thrown");
+		payload.put("userId", principal(session).userId());
+		payload.put("x", node.path("x").asDouble());
+		payload.put("y", node.path("y").asDouble());
+		payload.put("tx", node.path("tx").asDouble());
+		payload.put("ty", node.path("ty").asDouble());
+		sessions.sendTo(others(room, session), payload);
+	}
+
+	private void snowHit(WebSocketSession session, JsonNode targetNode) {
+		RoomState room = townRoom(session);
+		if (room == null || !targetNode.canConvertToLong()) {
+			return;
+		}
+		long target = targetNode.asLong();
+		long me = principal(session).userId();
+		if (target == me || room.users().stream().noneMatch(u -> u.userId() == target)
+				|| !players.get(session.getId()).snowHitLimiter.tryAcquire(System.currentTimeMillis())) {
+			return;
+		}
+		sessions.sendTo(room.sessionIds(), Map.of("type", "player_hit", "userId", target, "by", me));
+	}
+
 	private void djChannel(WebSocketSession session, JsonNode channelNode) {
 		RoomState room = rooms.currentRoom(session.getId());
 		if (room == null || !"dj".equals(room.zone()) || !channelNode.isNumber()) {
@@ -311,6 +402,9 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		if (CafeTables.ZONE.equals(state.zone())) {
 			payload.put("tables", tables.snapshot(state.room()));
 			payload.put("tableHosts", tables.hosts(state.room()));
+		}
+		if (SnowField.ZONE.equals(state.zone())) {
+			payload.put("snowmen", snow.snapshot(state.room()));
 		}
 		sessions.sendTo(state.sessionIds(), payload);
 	}
