@@ -4,6 +4,7 @@ import { Game, TRICK_INFO, type NetLike } from './game/engine';
 import { JoinError, Net } from './game/net';
 import { audio } from './game/audio';
 import { loadSheet } from './game/sheet';
+import { loadChars, loadSkateArt } from './game/characters';
 import type { MapDef } from './game/maps';
 import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
@@ -121,7 +122,7 @@ export default function App() {
     audio.init();
     setConnecting(true);
     // props are cut from the sprite sheet, so it must be loaded before the map is built
-    await loadSheet().catch((e) => console.error(e));
+    await Promise.all([loadSheet(), loadChars(), loadSkateArt()]).catch((e) => console.error(e));
     const net = new Net({
       status: (on) => {
         setConnected(on);
@@ -255,10 +256,6 @@ export default function App() {
       setTableMsgs((c) => [...c, { table: tableRef.current!, id: g.me.id, name: g.me.name, color: g.me.color, text, ts: Date.now() }]);
     }
   };
-  const nextTopic = async () => {
-    const r = await netRef.current?.nextTopic();
-    if (r && !r.ok) showToast(r.error ?? '주제를 바꾸지 못했어요');
-  };
   const vote = (c: 0 | 1) => {
     setMyVote(c);
     netRef.current?.vote(c);
@@ -309,7 +306,7 @@ export default function App() {
               <div className="pill">조작법</div>
               <ul>
                 <li><kbd>WASD</kbd>/<kbd>방향키</kbd> 이동 · <kbd>Shift</kbd> 달리기</li>
-                <li><kbd>E</kbd> 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
+                <li><kbd>E</kbd>(한글 <kbd>ㄷ</kbd>) 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
                 <li><kbd>Enter</kbd> 채팅 · <kbd>Esc</kbd> 닫기</li>
                 <li><kbd>1</kbd>~<kbd>6</kbd> 감정표현</li>
                 <li>아이스링크 얼음 위: <kbd>Space</kbd> 점프 · <kbd>Z</kbd> 회전 · <kbd>X</kbd> 비행기 · <kbd>C</kbd> 기지개 · <kbd>V</kbd> 백조</li>
@@ -341,7 +338,6 @@ export default function App() {
               messages={tableMsgs}
               topic={topic}
               myVote={myVote}
-              onNextTopic={nextTopic}
               onVote={vote}
               onSend={sendTableChat}
               onLeave={leaveTable}

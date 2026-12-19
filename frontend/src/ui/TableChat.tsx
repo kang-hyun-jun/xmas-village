@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { TOPIC_COOLDOWN_MS, type SeatInfo, type TableChatMsg, type TableTopic } from '../../shared/types';
+import { type SeatInfo, type TableChatMsg, type TableTopic } from '../../shared/types';
 import { TOPIC_CAT_LABEL } from '../../shared/topics';
-import { serverNow } from '../game/net';
 import { PALETTES } from '../game/characters';
 
 interface Props {
@@ -11,7 +10,6 @@ interface Props {
   messages: TableChatMsg[];
   topic: TableTopic | null;
   myVote: 0 | 1 | null;
-  onNextTopic(): void;
   onVote(c: 0 | 1): void;
   onSend(text: string): void;
   onLeave(): void;
@@ -19,7 +17,7 @@ interface Props {
 }
 
 /** Chat window shared only by the people sitting at the same cafe table. */
-export function TableChat({ table, seats, myId, messages, topic, myVote, onNextTopic, onVote, onSend, onLeave, onFocusChange }: Props) {
+export function TableChat({ table, seats, myId, messages, topic, myVote, onVote, onSend, onLeave, onFocusChange }: Props) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -69,7 +67,7 @@ export function TableChat({ table, seats, myId, messages, topic, myVote, onNextT
           </div>
         ))}
       </div>
-      <TopicCard topic={topic} people={count} myVote={myVote} onNext={onNextTopic} onVote={onVote} />
+      <TopicCard topic={topic} people={count} myVote={myVote} onVote={onVote} />
       <div className="chat-list" ref={list}>
         {messages.length === 0 && <div className="muted small">이 테이블에 앉은 사람끼리만 보이는 대화예요.</div>}
         {messages.map((m, i) =>
@@ -101,12 +99,7 @@ export function TableChat({ table, seats, myId, messages, topic, myVote, onNextT
 }
 
 /** Shared conversation topic for the table, with a balance-game vote when it has two options. */
-function TopicCard({ topic, people, myVote, onNext, onVote }: { topic: TableTopic | null; people: number; myVote: 0 | 1 | null; onNext(): void; onVote(c: 0 | 1): void }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => tick((x) => x + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
+function TopicCard({ topic, people, myVote, onVote }: { topic: TableTopic | null; people: number; myVote: 0 | 1 | null; onVote(c: 0 | 1): void }) {
   const t = topic?.topic;
   if (!t) {
     return (
@@ -115,16 +108,12 @@ function TopicCard({ topic, people, myVote, onNext, onVote }: { topic: TableTopi
       </div>
     );
   }
-  const wait = Math.max(0, Math.ceil((TOPIC_COOLDOWN_MS - (serverNow() - topic!.changedAt)) / 1000));
   const total = topic!.votes[0] + topic!.votes[1];
   return (
     <div className="topic" key={t.id}>
       <div className="topic-head">
         <span className={`topic-cat cat-${t.cat}`}>{TOPIC_CAT_LABEL[t.cat]}</span>
         <span className="topic-depth" title={`깊이 ${t.depth}/3`}>{'●'.repeat(t.depth)}{'○'.repeat(3 - t.depth)}</span>
-        <button className="btn tiny" onClick={onNext} disabled={wait > 0} title="다른 주제 받기">
-          ↻ 다른 주제{wait > 0 ? ` ${wait}s` : ''}
-        </button>
       </div>
       <div className="topic-text">{t.text}</div>
       {t.options && (

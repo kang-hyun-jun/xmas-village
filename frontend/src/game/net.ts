@@ -270,11 +270,6 @@ export class Net {
     return { ok: !!r.ok, seat: r.seat ?? undefined, error: r.error ?? undefined };
   }
   leaveTable() { this.send({ type: 'table_leave' }); }
-  async nextTopic(): Promise<{ ok: boolean; error?: string }> {
-    const r = await this.request({ type: 'table_next_topic' }, 'table_next_topic_result');
-    if (!r) return { ok: false, error: '응답이 없어요' };
-    return { ok: !!r.ok, error: r.error ?? undefined };
-  }
   vote(choice: 0 | 1) { this.send({ type: 'table_vote', choice }); }
   tableChat(text: string) { this.send({ type: 'table_chat', text }); }
 

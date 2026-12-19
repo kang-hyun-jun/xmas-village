@@ -125,17 +125,14 @@ function town(): MapDef {
   // giant tree + gifts
   P(m, 'bigTree', TOWN_TREE.x - 60, 206, 'bigTree');
   P(m, 'gifts', 328, 346); P(m, 'gifts', 414, 348); P(m, 'gifts', 368, 370);
-  m.interacts.push({ x: TOWN_TREE.x, y: 394, r: 46, kind: 'tree', label: '트리 꾸미기 · 메시지 남기기' });
+  // reachable from every side of the trunk (its solid box is 48×26 around y≈351)
+  m.interacts.push({ x: TOWN_TREE.x, y: 351, r: 58, kind: 'tree', label: '트리 꾸미기 · 메시지 남기기' });
   m.labels.push({ x: TOWN_TREE.x, y: 190, text: '🎄 모두의 소원 트리' });
   // lamp ring around the plaza
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
     P(m, 'lamp', TOWN_TREE.x + Math.cos(a) * 150 - 7, TOWN_TREE.y + Math.sin(a) * 112 - 44);
   }
-  // tree-decorating booth (left)
-  P(m, 'decoStall', 76, 232);
-  m.interacts.push({ x: 130, y: 330, r: 34, kind: 'tree', label: '트리 장식 고르기' });
-  m.labels.push({ x: 130, y: 214, text: '🎄 트리 꾸미기 공간' });
   // right side: mailbox, snowman, bench
   P(m, 'snowman', 640, 250); P(m, 'mailbox', 600, 290); P(m, 'gifts', 660, 300);
   P(m, 'bench', 112, 400); P(m, 'bench', 620, 400);

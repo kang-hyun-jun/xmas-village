@@ -1,7 +1,7 @@
 import type { Dir, Emote, MapId, Ornament, PlayerState, SeatInfo, TablesState, Trick } from '../../shared/types';
 import { EMOTES } from '../../shared/types';
 import { prop, tileSprite, T, type Light, type PropDef } from './art';
-import { birdSprite, emoteSprite, ornamentSprite, skateSprite, CHAR_W, CHAR_H, SKATE_OFF, type SkatePose } from './characters';
+import { birdSprite, emoteSprite, hasSkateArt, ornamentSprite, skateSprite, trickFrame, CHAR_W, CHAR_H, SKATE_ART, SKATE_OFF, type SkatePose } from './characters';
 import { MAPS, tileSolid, type Interact, type MapDef, type PropInst } from './maps';
 
 export interface Avatar extends PlayerState {
@@ -16,10 +16,10 @@ export interface Avatar extends PlayerState {
 /** Trick length (s), key and label. */
 export const TRICK_INFO: Record<Trick, { dur: number; key: string; code: string; label: string }> = {
   jump: { dur: 0.75, key: 'Space', code: 'Space', label: '점프' },
-  spin: { dur: 1.3, key: 'Z', code: 'KeyZ', label: '빙글 회전' },
-  airplane: { dur: 2.2, key: 'X', code: 'KeyX', label: '비행기' },
-  stretch: { dur: 1.6, key: 'C', code: 'KeyC', label: '기지개' },
-  swan: { dur: 2.2, key: 'V', code: 'KeyV', label: '백조' },
+  spin: { dur: 0.8, key: 'Z', code: 'KeyZ', label: '빙글 회전' },
+  airplane: { dur: 1.2, key: 'X', code: 'KeyX', label: '비행기' },
+  stretch: { dur: 0.9, key: 'C', code: 'KeyC', label: '기지개' },
+  swan: { dur: 1.2, key: 'V', code: 'KeyV', label: '백조' },
 };
 const TRICK_BY_CODE = new Map(Object.entries(TRICK_INFO).map(([t, i]) => [i.code, t as Trick]));
 const SKATE = { accel: 300, max: 125, boost: 170, drag: 0.6, coast: 1.1 };
@@ -239,7 +239,8 @@ export class Game {
     if (this.inputBlocked || tgt?.tagName === 'INPUT' || tgt?.tagName === 'TEXTAREA') return;
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
-    if (k === 'e' && !e.repeat) this.interact();
+    // E on any keyboard layout (Korean input gives 'ㄷ')
+    if ((e.code === 'KeyE' || k === 'e' || k === 'ㄷ') && !e.repeat) this.interact();
     if (/^[1-6]$/.test(k) && !e.repeat) this.doEmote(EMOTES[Number(k) - 1]);
     const trick = this.map?.id === 'rink' ? TRICK_BY_CODE.get(e.code) : undefined;
     if (trick && !e.repeat) this.doTrick(trick);
@@ -641,12 +642,35 @@ export class Game {
     if (moving) return { pose: 'glide', frame: Math.floor(a.anim * 2.5) % 2, lift: 0 };
     return { pose: 'idle', frame: 0, lift: 0 };
   }
+  /** The jump is drawn with the earlier code-drawn skating set (and its lift), not the team's frames. */
+  private codeJump(a: Avatar) {
+    return this.trickActive(a) && a.trick!.t === 'jump';
+  }
   private liftOf(a: Avatar) {
+    // the team's frames already include their height; only the jump uses the code-drawn set with lift
+    if (hasSkateArt(a.color) && !this.codeJump(a)) return 0;
     return this.onIce(a) && !a.sit && this.trickActive(a) && a.trick!.t === 'jump' ? this.skatePose(a, false).lift : 0;
   }
 
   private drawAvatar(a: Avatar) {
     const ctx = this.ctx;
+    if (this.onIce(a) && !a.sit && hasSkateArt(a.color) && !this.codeJump(a)) {
+      if (this.trickActive(a)) {
+        const t = a.trick!.t;
+        const spr = trickFrame(a.color, t, (this.time - a.trick!.start) / TRICK_INFO[t].dur, a.dir === 'left');
+        // the frame carries its own ice shadow
+        ctx.drawImage(spr, Math.round(a.x - SKATE_ART.w / 2), Math.round(a.y - SKATE_ART.foot));
+        return;
+      }
+      // no idle/glide drawings yet: the standing sprite, without the walking bob
+      const spr = birdSprite(a.color, a.acc, a.dir, 0);
+      ctx.fillStyle = 'rgba(40,70,120,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(Math.round(a.x), Math.round(a.y), 6, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(spr, Math.round(a.x - spr.width / 2), Math.round(a.y - spr.height + 1));
+      return;
+    }
     if (this.onIce(a) && !a.sit) {
       const moving = a.moving || Math.hypot(a.tx - a.x, a.ty - a.y) > 1.5;
       const { pose, frame, lift } = this.skatePose(a, moving);
@@ -667,13 +691,14 @@ export class Game {
     ctx.beginPath();
     ctx.ellipse(Math.round(a.x), Math.round(a.y) + (a.sit ? -2 : 0), 6, 2, 0, 0, Math.PI * 2);
     ctx.fill();
-    const sx = Math.round(a.x - CHAR_W / 2), sy = Math.round(a.y - CHAR_H + 1 + bob + (a.sit ? -4 : 0));
+    // sprites can differ in height (team sheet 24×32, drawn ones 24×30): feet always land on a.y
+    const sx = Math.round(a.x - spr.width / 2), sy = Math.round(a.y - spr.height + 1 + bob + (a.sit ? -4 : 0));
     ctx.drawImage(spr, sx, sy);
   }
   private drawAvatarOverlay(a: Avatar, ox: number, oy: number) {
     const ctx = this.ctx, S = this.S;
     const hx = ox + Math.round(a.x) * S;
-    const hy = oy + Math.round(a.y - CHAR_H - (a.sit ? 4 : 0) - this.liftOf(a)) * S;
+    const hy = oy + Math.round(a.y - CHAR_H - 2 - (a.sit ? 4 : 0) - this.liftOf(a)) * S;
     // name
     ctx.font = '12px Galmuri11, "Malgun Gothic", sans-serif';
     ctx.textAlign = 'center';

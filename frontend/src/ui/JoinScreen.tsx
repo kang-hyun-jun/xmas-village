@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ACCESSORIES, CHAR_COLORS, type Accessory, type CharColor } from '../../shared/types';
-import { birdSprite, CHAR_H, COLOR_LABEL, PALETTES } from '../game/characters';
+import type { Accessory, CharColor } from '../../shared/types';
+import { birdSprite, CHARACTERS, loadChars } from '../game/characters';
 import { pingServer } from '../game/net';
-
-const ACC_LABEL: Record<Accessory, string> = { none: '없음', glasses: '안경', scarf: '목도리', book: '책' };
 
 export function BirdPreview({ color, acc, size = 96, dir = 'down' as const }: { color: CharColor; acc: Accessory; size?: number; dir?: 'down' | 'right' | 'up' | 'left' }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [frame, setFrame] = useState(0);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { loadChars().then(() => setReady(true), () => setReady(true)); }, []);
   useEffect(() => {
     const id = setInterval(() => setFrame((f) => (f + 1) % 4), 160);
     return () => clearInterval(id);
@@ -18,9 +18,9 @@ export function BirdPreview({ color, acc, size = 96, dir = 'down' as const }: { 
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, c.width, c.height);
     const s = birdSprite(color, acc, dir, frame);
-    const k = Math.max(1, Math.floor(size / CHAR_H));
+    const k = Math.max(1, Math.floor(size / Math.max(s.height, s.width)));
     ctx.drawImage(s, (c.width - s.width * k) / 2, (c.height - s.height * k) / 2 - (frame % 2 ? k : 0), s.width * k, s.height * k);
-  }, [color, acc, frame, size, dir]);
+  }, [color, acc, frame, size, dir, ready]);
   return <canvas ref={ref} width={size} height={size} className="pixel" />;
 }
 
@@ -28,8 +28,11 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
   // wake the backend while the player is choosing a look
   useEffect(() => pingServer(), []);
   const [name, setName] = useState(() => (localStorage.getItem('name') ?? '').slice(0, 8));
-  const [color, setColor] = useState<CharColor>(() => (localStorage.getItem('color') as CharColor) || 'yellow');
-  const [acc, setAcc] = useState<Accessory>(() => (localStorage.getItem('acc') as Accessory) || 'none');
+  const [color, setColor] = useState<CharColor>(() => {
+    const saved = localStorage.getItem('color') as CharColor;
+    return CHARACTERS.some((c) => c.color === saved) ? saved : CHARACTERS[0].color;
+  });
+  const acc = CHARACTERS.find((c) => c.color === color)!.acc;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     localStorage.setItem('name', name);
@@ -56,16 +59,13 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
           <div className="join-fields">
             <label>닉네임</label>
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={8} placeholder="최대 8자" autoFocus />
-            <label>캐릭터 색</label>
-            <div className="swatches">
-              {CHAR_COLORS.map((c) => (
-                <button type="button" key={c} title={COLOR_LABEL[c]} className={c === color ? 'sw on' : 'sw'} style={{ background: PALETTES[c].base }} onClick={() => setColor(c)} />
-              ))}
-            </div>
-            <label>소품</label>
-            <div className="seg">
-              {ACCESSORIES.map((a) => (
-                <button type="button" key={a} className={a === acc ? 'on' : ''} onClick={() => setAcc(a)}>{ACC_LABEL[a]}</button>
+            <label>캐릭터</label>
+            <div className="char-picks">
+              {CHARACTERS.map((c) => (
+                <button type="button" key={c.color} className={c.color === color ? 'char-pick on' : 'char-pick'} onClick={() => setColor(c.color)}>
+                  <BirdPreview color={c.color} acc={c.acc} size={64} />
+                  <span>{c.label}</span>
+                </button>
               ))}
             </div>
           </div>

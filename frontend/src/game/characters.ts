@@ -1,4 +1,4 @@
-import type { Accessory, CharColor, Dir, Emote, OrnamentType } from '../../shared/types';
+import type { Accessory, CharColor, Dir, Emote, OrnamentType, Trick } from '../../shared/types';
 import { Pix, flipX } from './pix';
 import { SHEET, sheetSprite, type SheetName } from './sheet';
 
@@ -201,8 +201,96 @@ function makeBird(color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side',
   return p.canvas();
 }
 
+// ---------- the three playable characters (drawn by the team: public/sprites/chars.png) ----------
+/** Characters to pick from. Each is a fixed colour + accessory; the server knows them by colour. */
+export const CHARACTERS: { color: CharColor; acc: Accessory; label: string }[] = [
+  { color: 'blue', acc: 'glasses', label: '파랑 · 안경' },
+  { color: 'orange', acc: 'scarf', label: '주황 · 목도리' },
+  { color: 'yellow', acc: 'book', label: '노랑 · 책' },
+];
+/** Atlas layout: one row per character, columns down/left/up/right, 24×32 cells, feet on the bottom row. */
+export const CHAR_CELL = { w: 24, h: 32 };
+const CHAR_ROW: Partial<Record<CharColor, number>> = { blue: 0, orange: 1, yellow: 2 };
+const CHAR_COL: Record<Dir, number> = { down: 0, left: 1, up: 2, right: 3 };
+let charImg: HTMLImageElement | null = null;
+let charLoading: Promise<void> | null = null;
+export function loadChars(): Promise<void> {
+  if (!charLoading)
+    charLoading = new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => { charImg = im; res(); };
+      im.onerror = () => rej(new Error('character sheet failed to load'));
+      im.src = import.meta.env.BASE_URL + 'sprites/chars.png';
+    });
+  return charLoading;
+}
+export const isCharacter = (c: CharColor) => CHAR_ROW[c] !== undefined;
+/**
+ * Standing frame from the team's sheet. Only standing views exist so far, so walking and sitting
+ * reuse it (the engine adds the walk bob and the sit offset).
+ */
+function charFrame(color: CharColor, dir: Dir) {
+  const row = CHAR_ROW[color]!;
+  const c = document.createElement('canvas');
+  c.width = CHAR_CELL.w; c.height = CHAR_CELL.h;
+  c.getContext('2d')!.drawImage(charImg!, CHAR_COL[dir] * CHAR_CELL.w, row * CHAR_CELL.h, CHAR_CELL.w, CHAR_CELL.h, 0, 0, CHAR_CELL.w, CHAR_CELL.h);
+  return c;
+}
+
+// ---------- skating tricks from the team's sheets (public/sprites/skate.png) ----------
+/**
+ * One row per character × trick (blue, orange, yellow; jump, spin, airplane, stretch, swan), up to 8 frames.
+ * Cells are 60×44; the figure is centred and its skates touch row `foot` when standing.
+ * The art already contains the jump height, the ice shadow and the effects. Drawn facing front/right.
+ */
+export const SKATE_ART = { w: 60, h: 44, foot: 40 };
+const SKATE_TRICKS: Trick[] = ['jump', 'spin', 'airplane', 'stretch', 'swan'];
+const SKATE_FRAMES: Partial<Record<CharColor, number[]>> = {
+  blue: [8, 8, 8, 8, 8],
+  orange: [8, 8, 7, 8, 8],
+  yellow: [8, 8, 7, 8, 8],
+};
+let skateImg: HTMLImageElement | null = null;
+let skateLoading: Promise<void> | null = null;
+export function loadSkateArt(): Promise<void> {
+  if (!skateLoading)
+    skateLoading = new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => { skateImg = im; res(); };
+      im.onerror = () => rej(new Error('skate sheet failed to load'));
+      im.src = import.meta.env.BASE_URL + 'sprites/skate.png';
+    });
+  return skateLoading;
+}
+export const hasSkateArt = (c: CharColor) => skateImg !== null && SKATE_FRAMES[c] !== undefined;
+const trickCache = new Map<string, HTMLCanvasElement>();
+/** Frame of a trick at progress `p` (0..1). `mirror` for skaters facing left. */
+export function trickFrame(color: CharColor, t: Trick, p: number, mirror: boolean): HTMLCanvasElement {
+  const ti = SKATE_TRICKS.indexOf(t);
+  const n = SKATE_FRAMES[color]![ti];
+  const f = Math.min(n - 1, Math.max(0, Math.floor(p * n)));
+  const key = `${color}|${t}|${f}|${mirror}`;
+  let c = trickCache.get(key);
+  if (c) return c;
+  if (mirror) c = flipX(trickFrame(color, t, f / n + 0.0001, false));
+  else {
+    const row = CHAR_ROW[color]! * SKATE_TRICKS.length + ti;
+    c = document.createElement('canvas');
+    c.width = SKATE_ART.w; c.height = SKATE_ART.h;
+    c.getContext('2d')!.drawImage(skateImg!, f * SKATE_ART.w, row * SKATE_ART.h, SKATE_ART.w, SKATE_ART.h, 0, 0, SKATE_ART.w, SKATE_ART.h);
+  }
+  trickCache.set(key, c);
+  return c;
+}
+
 const cache = new Map<string, HTMLCanvasElement>();
 export function birdSprite(color: CharColor, acc: Accessory, dir: Dir, frame: number, sit = false) {
+  if (isCharacter(color) && charImg) {
+    const key = `char|${color}|${dir}`;
+    let c = cache.get(key);
+    if (!c) { c = charFrame(color, dir); cache.set(key, c); }
+    return c;
+  }
   const key = `${color}|${acc}|${dir}|${frame}|${sit}`;
   let c = cache.get(key);
   if (c) return c;
