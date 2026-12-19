@@ -11,7 +11,7 @@ import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
 import { DjPanel, OrnamentTip, RinkModal, TreePanel } from './ui/Panels';
 import { TableChat } from './ui/TableChat';
-import { GuideModal } from './ui/Guide';
+import { PlaceGuideModal } from './ui/Guide';
 import { HousePanel, MyProfileCard, PlayersPanel, ProfileModal, TalkRequestModal } from './ui/Talk';
 
 type Panel = 'tree' | 'rink' | 'players' | null;
@@ -436,13 +436,14 @@ export default function App() {
             </div>
           </div>
           <div className="hud-right">
+            <button className="btn guide-hud-btn" onClick={() => setGuide(true)} title="지금 있는 장소 설명서">📖 설명서</button>
             <button className="icon-btn big" onClick={() => setMuted(!muted)} title="음악">{muted ? '🔇' : '🔊'}</button>
             <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="vol" />
             <button className="icon-btn big" onClick={() => setHelp(!help)} title="도움말">❔</button>
           </div>
           {help && (
             <div className="panel help">
-              <div className="row-gap"><div className="pill">조작법</div><button className="btn small" onClick={() => { setHelp(false); setGuide(true); }}>📖 기능 설명서</button></div>
+              <div className="row-gap"><div className="pill">조작법</div><button className="btn small" onClick={() => { setHelp(false); setGuide(true); }}>📖 이 장소 설명서</button></div>
               <ul>
                 <li><kbd>WASD</kbd>/<kbd>방향키</kbd> 이동 · <kbd>Shift</kbd> 달리기</li>
                 <li><kbd>E</kbd>(한글 <kbd>ㄷ</kbd>) 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
@@ -523,7 +524,7 @@ export default function App() {
             <ProfileModal profile={viewing.profile} myTags={myTagsRef.current} partner={partner} pendingTo={pendingTo}
               onRequest={requestTalk} onEnterHouse={() => { setViewing(null); enterHouse(); }} onClose={() => setViewing(null)} />
           )}
-          {guide && <GuideModal onClose={() => setGuide(false)} />}
+          {guide && <PlaceGuideModal map={map.id} onClose={() => setGuide(false)} />}
           {incoming && <TalkRequestModal from={incoming.from} expiresAt={incoming.expiresAt} myTags={myTagsRef.current} onAnswer={answerTalk} />}
         </>
       )}
