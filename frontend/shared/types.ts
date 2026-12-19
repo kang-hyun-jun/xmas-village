@@ -1,5 +1,9 @@
-export type MapId = 'lodge' | 'town' | 'cafe' | 'dj';
-export const MAP_IDS: MapId[] = ['lodge', 'town', 'cafe', 'dj'];
+export type MapId = 'lodge' | 'town' | 'cafe' | 'dj' | 'rink';
+export const MAP_IDS: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'rink'];
+
+/** Ice-rink tricks (keys: Space, Z, X, C, V). */
+export const TRICKS = ['jump', 'spin', 'airplane', 'stretch', 'swan'] as const;
+export type Trick = (typeof TRICKS)[number];
 
 export type Dir = 'down' | 'up' | 'left' | 'right';
 

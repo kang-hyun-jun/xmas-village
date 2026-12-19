@@ -1,5 +1,6 @@
 // Tiles and props, all drawn in code following DESIGN_GUIDE.md.
 import { Pix, rng, OUTLINE, flipX } from './pix';
+import { sheetSprite, type SheetName } from './sheet';
 
 export const T = 16;
 
@@ -36,8 +37,8 @@ const tileFns: Record<string, TileFn> = {
     p.speckle(r, 0.02, C.snowS);
     if (r() < 0.3) { const x = Math.floor(r() * 12) + 2, y = Math.floor(r() * 12) + 2; p.hline(x, y, 3, C.snowD); }
   },
-  path: (p, r) => cobble(p, r, C.stone, C.stoneD, C.stoneL, true),
-  plaza: (p, r) => cobble(p, r, '#b6bac6', '#7f8596', '#d3d7e0', true),
+  path: (p, r) => cobble(p, r, '#aeb0bf', '#7d8093', '#d4d6e0', true),
+  plaza: (p, r) => cobble(p, r, '#c2c4d0', '#8d90a3', '#e2e4ec', true),
   stone: (p, r) => cobble(p, r, C.stone, C.stoneD, C.stoneL, false),
   dj: (p) => { p.rect(0, 0, 16, 16, '#1d1a33'); p.hline(0, 0, 16, '#2a2648'); p.vline(0, 0, 16, '#2a2648'); },
   dance: (p) => { p.rect(0, 0, 16, 16, '#26214a'); p.rect(1, 1, 14, 14, '#2f2960'); },
@@ -54,7 +55,29 @@ const tileFns: Record<string, TileFn> = {
   },
   cafetop: (p) => { p.rect(0, 0, 16, 16, '#3a2216'); p.hline(0, 15, 16, '#2a170e'); },
   // town tree platform
-  brickfloor: (p, r) => brick(p, r, '#9a5a3a', '#6e3a26', '#b06a48'),
+  brickfloor: (p, r) => brick(p, r, '#e3a3a0', '#b07574', '#f3c4bf'),
+  // ice rink: glossy ice with skate scratches, white boards with a blue band
+  rinkice: (p, r) => {
+    p.rect(0, 0, 16, 16, '#dcf4ff');
+    p.speckle(r, 0.05, '#f2fbff');
+    p.speckle(r, 0.012, '#c2e6f6');
+    if (r() < 0.45) { const x = Math.floor(r() * 10), y = Math.floor(r() * 14); for (let i = 0; i < 5; i++) p.set(x + i, y + (i > 2 ? 1 : 0), '#c9ebf9'); }
+    if (r() < 0.25) { const x = Math.floor(r() * 12) + 2, y = Math.floor(r() * 12) + 2; p.set(x, y, '#ffffff'); p.set(x + 1, y, '#ffffff'); }
+  },
+  board: (p) => {
+    p.rect(0, 0, 16, 16, '#f2f6fb');
+    p.hline(0, 0, 16, '#d8333a'); p.hline(0, 1, 16, '#ef5a5a');
+    p.rect(0, 7, 16, 3, '#3a7ab8'); p.hline(0, 7, 16, '#5b9ad9');
+    p.hline(0, 14, 16, '#c9d3e0'); p.hline(0, 15, 16, '#9aa8bf');
+    p.vline(15, 2, 12, '#dfe6ef');
+  },
+  boardV: (p) => {
+    p.rect(0, 0, 16, 16, '#f2f6fb');
+    p.vline(0, 0, 16, '#9aa8bf'); p.vline(15, 0, 16, '#9aa8bf');
+    p.rect(6, 0, 4, 16, '#3a7ab8'); p.vline(6, 0, 16, '#5b9ad9');
+    p.vline(2, 0, 16, '#d8333a'); p.vline(13, 0, 16, '#d8333a');
+    p.hline(1, 15, 14, '#dfe6ef');
+  },
 };
 
 function plank(p: Pix, r: () => number, base: string, dark: string, light: string) {
@@ -117,6 +140,8 @@ export interface PropDef {
   /** y offset from top used for sorting (default h). */
   sortY?: number;
   lights?: Light[];
+  /** ground shadow half-width under the prop's base (px) */
+  shadow?: number;
 }
 
 type Maker = () => PropDef;
@@ -605,10 +630,10 @@ makers.rinkGate = () => {
   for (const x of [4, 52]) { p.rect(x, 14, 8, 50, '#cfe8f2'); p.vline(x + 7, 14, 50, '#8fb8cf'); p.hline(x, 14, 8, C.snowS); }
   p.rect(0, 6, 64, 12, '#3a62a8'); p.hline(0, 6, 64, '#8db8f0'); roofSnow(p, 0, 4, 64);
   for (let x = 2; x < 62; x += 4) p.set(x, 18, ['#5fd1ff', C.snowS][(x / 4) % 2]);
-  // chain + closed sign
-  for (let x = 12; x < 52; x += 2) p.set(x, 40 + Math.round(Math.sin(((x - 12) / 40) * Math.PI) * 4), C.stoneD);
-  p.rect(24, 40, 16, 10, C.gold); p.rect(25, 41, 14, 8, '#fff1a8');
-  return { w: 64, h: 64, frames: [one(p)], solid: [0, 28, 64, 36] };
+  // snowflake badge on the banner
+  p.rect(30, 8, 4, 8, '#ffffff'); p.rect(28, 10, 8, 4, '#ffffff'); p.set(29, 9, '#ffffff'); p.set(34, 9, '#ffffff'); p.set(29, 14, '#ffffff'); p.set(34, 14, '#ffffff');
+  // open gate: posts only (walk through the middle)
+  return { w: 64, h: 64, frames: [one(p)], solid: [0, 0, 0, 0], sortY: 64, lights: [{ x: 32, y: 12, r: 46, color: '#bfe8ff' }] };
 };
 makers.plazaArch = () => {
   const p = new Pix(80, 60);
@@ -878,3 +903,240 @@ makers.decoStall = () => {
   }
   return { w: 108, h: 88, frames, fps: 2, solid: [2, 30, 104, 56], lights: [{ x: 54, y: 50, r: 70, color: '#ffcf70' }] };
 };
+
+
+// ---------- ice rink props ----------
+const BULBS = ['#ff5a5a', '#ffd866', '#5fd1ff', '#9bff8a', '#ff9ad5'];
+makers.stringLights = () => {
+  const frames = [0, 1].map((ph) => {
+    const p = new Pix(64, 14);
+    for (let x = 0; x < 64; x++) p.set(x, 2 + Math.round(Math.sin((x / 64) * Math.PI) * 6), C.iron);
+    for (let i = 0; i < 8; i++) {
+      const x = 4 + i * 8, y = 4 + Math.round(Math.sin((x / 64) * Math.PI) * 6);
+      p.rect(x, y, 2, 3, (i + ph) % 2 ? BULBS[i % 5] : '#fff6c8');
+    }
+    return p.canvas();
+  });
+  return { w: 64, h: 14, frames, fps: 2, solid: [0, 0, 0, 0], layer: 'floor' as const };
+};
+makers.skateBooth = () => {
+  const p = new Pix(56, 52);
+  p.rect(4, 18, 48, 32, C.wood); for (let y = 20; y < 50; y += 4) p.hline(4, y, 48, C.woodD);
+  p.rect(8, 22, 40, 14, '#3a2418'); // counter window
+  // skates hanging in the window
+  for (let i = 0; i < 4; i++) {
+    const x = 11 + i * 10;
+    p.rect(x, 25, 5, 6, ['#ffffff', '#f28cb1', '#5b8fd9', '#ffffff'][i]); p.rect(x, 31, 7, 2, ['#ffffff', '#f28cb1', '#5b8fd9', '#ffffff'][i]);
+    p.hline(x - 1, 34, 9, '#dfe6ef');
+  }
+  p.rect(6, 36, 44, 3, C.woodL);
+  // striped awning + roof snow
+  for (let x = 0; x < 56; x++) p.vline(x, 8, 9, Math.floor(x / 7) % 2 ? C.white : '#3a7ab8');
+  for (let x = 0; x < 56; x += 7) p.set(x + 3, 17, Math.floor(x / 7) % 2 ? C.white : '#3a7ab8');
+  roofSnow(p, 0, 6, 56);
+  p.rect(16, 0, 24, 7, C.woodDD); p.rect(17, 1, 22, 5, '#fff1a8');
+  p.rect(25, 2, 6, 3, '#3a7ab8'); p.hline(24, 5, 8, '#dfe6ef');
+  return { w: 56, h: 52, frames: [one(p)], solid: [4, 30, 48, 20], lights: [{ x: 28, y: 28, r: 44, color: '#ffd27a' }] };
+};
+makers.cocoaCart = () => {
+  const frames = [0, 1].map((ph) => {
+    const p = new Pix(48, 46);
+    p.rect(4, 22, 40, 18, C.red); p.hline(4, 22, 40, C.redL); p.rect(4, 36, 40, 4, C.redD);
+    p.rect(8, 26, 32, 7, C.cream); p.rect(10, 27, 6, 5, '#6b3f22'); p.rect(20, 27, 6, 5, '#6b3f22'); p.rect(30, 27, 6, 5, '#6b3f22');
+    p.hline(10, 27, 6, C.white); p.hline(20, 27, 6, C.white); p.hline(30, 27, 6, C.white);
+    p.ellipse(12, 42, 3, 3, C.iron); p.ellipse(36, 42, 3, 3, C.iron);
+    p.vline(6, 6, 16, C.iron); p.vline(41, 6, 16, C.iron);
+    for (let x = 2; x < 46; x++) p.vline(x, 4, 5, Math.floor(x / 5) % 2 ? C.white : C.red);
+    roofSnow(p, 2, 2, 44);
+    // steam
+    for (const [sx, k] of [[13, 0], [33, 1]] as [number, number][]) {
+      const o = (ph + k) % 2;
+      p.set(sx + o, 22 - 3, '#ffffff'); p.set(sx + 1 - o, 22 - 5, '#ffffff'); p.set(sx + o, 22 - 7, '#e8eef7');
+    }
+    return p.outline().canvas();
+  });
+  return { w: 48, h: 46, frames, fps: 2, solid: [4, 30, 40, 14], lights: [{ x: 24, y: 24, r: 46, color: '#ffcf70', flicker: true }] };
+};
+
+
+// ---------- props from the Christmas asset sheet ----------
+// Each sheet sprite is drawn at `scale` world px per sheet px (2/3 → 2 screen px per sheet px at zoom 3).
+type Frac = [number, number, number, number];
+interface SheetOpt { scale?: number; solid?: Frac | null; lights?: { fx: number; fy: number; r: number; color: string; flicker?: boolean }[]; layer?: 'floor' | 'normal'; sortF?: number; shadow?: number; colors?: number }
+function sheetDef(name: SheetName, o: SheetOpt = {}): PropDef {
+  const frame = sheetSprite(name, o.scale ?? 2 / 3, o.colors);
+  const w = frame.width, h = frame.height;
+  const sol = o.solid === undefined ? ([0.1, 0.72, 0.8, 0.26] as Frac) : o.solid;
+  return {
+    w, h, frames: [frame], layer: o.layer, shadow: o.shadow === undefined ? (o.layer === 'floor' || o.solid === null ? 0 : Math.round(w * 0.4)) : o.shadow,
+    sortY: o.sortF !== undefined ? Math.round(h * o.sortF) : undefined,
+    solid: sol ? [Math.round(sol[0] * w), Math.round(sol[1] * h), Math.round(sol[2] * w), Math.round(sol[3] * h)] : [0, 0, 0, 0],
+    lights: o.lights?.map((l) => ({ x: Math.round(l.fx * w), y: Math.round(l.fy * h), r: l.r, color: l.color, flicker: l.flicker })),
+  };
+}
+const SP = (kind: string, name: SheetName, o?: SheetOpt) => { makers[kind] = () => sheetDef(name, o); };
+const WARM = '#ffd27a';
+// trees
+SP('pine', 'pineSnow', { scale: 0.75, solid: [0.32, 0.82, 0.36, 0.16], shadow: 12 });
+SP('pineSmall', 'pineSnow2', { scale: 0.55, solid: [0.3, 0.8, 0.4, 0.18], shadow: 9 });
+SP('bareTree', 'bareTree', { scale: 0.6, solid: [0.35, 0.82, 0.3, 0.16], shadow: 9 });
+SP('xmasTree', 'treeDeco', { scale: 0.62, solid: [0.25, 0.8, 0.5, 0.18], lights: [{ fx: 0.5, fy: 0.5, r: 40, color: '#ffcf70', flicker: true }] });
+SP('xmasTreeM', 'treeDeco', { scale: 0.85, solid: [0.25, 0.8, 0.5, 0.18], lights: [{ fx: 0.5, fy: 0.5, r: 56, color: '#ffcf70', flicker: true }] });
+// outdoor furniture
+SP('snowman', 'snowman', { solid: [0.2, 0.7, 0.6, 0.28] });
+SP('mailbox', 'mailbox', { shadow: 5, solid: [0.3, 0.82, 0.4, 0.16] });
+SP('lamp', 'lampWreath', { shadow: 6, solid: [0.25, 0.88, 0.5, 0.12], lights: [{ fx: 0.5, fy: 0.14, r: 50, color: WARM, flicker: true }] });
+SP('lampDouble', 'lampDouble', { shadow: 6, solid: [0.38, 0.9, 0.24, 0.1], lights: [{ fx: 0.18, fy: 0.3, r: 44, color: WARM, flicker: true }, { fx: 0.82, fy: 0.3, r: 44, color: WARM, flicker: true }] });
+SP('stoneLantern', 'stoneLantern', { solid: [0.15, 0.7, 0.7, 0.28], lights: [{ fx: 0.5, fy: 0.45, r: 34, color: WARM, flicker: true }] });
+SP('lantern', 'lantern', { scale: 0.5, solid: null, shadow: 0, lights: [{ fx: 0.5, fy: 0.6, r: 30, color: '#ffcf70', flicker: true }] });
+SP('bench', 'benchSnow', { solid: [0.05, 0.4, 0.9, 0.55] });
+SP('benchIron', 'benchIron', { solid: [0.05, 0.4, 0.9, 0.55] });
+SP('benchLog', 'benchLog', { solid: [0.05, 0.4, 0.9, 0.55] });
+SP('stump', 'stump', { solid: [0.15, 0.45, 0.7, 0.5] });
+SP('signpost', 'signpost', { shadow: 6, solid: [0.38, 0.85, 0.24, 0.14] });
+SP('hangSign', 'hangSign', { shadow: 5, solid: [0.8, 0.85, 0.18, 0.14] });
+SP('noticeBoard', 'noticeBoard', { solid: [0.05, 0.75, 0.9, 0.23], lights: [{ fx: 0.5, fy: 0.25, r: 36, color: WARM }] });
+// fences & walls
+SP('fence', 'fenceRail', { shadow: 0, solid: [0, 0.55, 1, 0.4] });
+SP('fencePicket', 'fencePicket', { shadow: 0, solid: [0, 0.55, 1, 0.4] });
+SP('fenceCross', 'fenceCross', { shadow: 0, solid: [0, 0.55, 1, 0.4] });
+SP('stoneWall', 'stoneWall', { shadow: 0, solid: [0, 0.35, 1, 0.6] });
+SP('gardenGate', 'gate', { solid: [0, 0.6, 1, 0.38] });
+// bushes, snow, stones
+SP('bush', 'bushBerry', { solid: [0.08, 0.5, 0.84, 0.45] });
+SP('bushPlain', 'bush', { solid: [0.08, 0.5, 0.84, 0.45] });
+SP('bushLights', 'bushLights', { solid: [0.08, 0.5, 0.84, 0.45], lights: [{ fx: 0.5, fy: 0.5, r: 26, color: '#ffe08a', flicker: true }] });
+SP('hollyBush', 'hollyBush', { solid: [0.08, 0.5, 0.84, 0.45] });
+SP('rocks', 'rocks', { solid: [0.08, 0.45, 0.84, 0.5] });
+SP('snowPile', 'snowPile', { solid: null, layer: 'floor' });
+SP('snowMound', 'snowMound', { solid: null, layer: 'floor' });
+SP('snowMoundS', 'snowMoundS', { solid: null, layer: 'floor' });
+SP('steppingStones', 'steppingStones', { solid: null, layer: 'floor' });
+// small decorations
+SP('wreathDeco', 'wreath', { scale: 0.5, solid: null });
+SP('reindeer', 'reindeer', { scale: 0.5, solid: null });
+SP('stockingDeco', 'stocking', { scale: 0.4, solid: null });
+SP('gingerbread', 'gingerbread', { scale: 0.4, solid: null });
+SP('gingerHouse', 'house2', { scale: 0.5, solid: null, lights: [{ fx: 0.5, fy: 0.6, r: 18, color: WARM }] });
+SP('hollyDeco', 'holly', { scale: 0.4, solid: null });
+SP('pinecones', 'pinecone', { scale: 0.4, solid: null });
+// garlands
+SP('garland', 'garBulbs', { scale: 0.5, solid: null, lights: [{ fx: 0.5, fy: 0.7, r: 22, color: '#ffe08a' }] });
+SP('garlandStars', 'garStars', { scale: 0.5, solid: null });
+SP('garlandLanterns', 'garLanterns', { scale: 0.5, solid: null, lights: [{ fx: 0.5, fy: 0.7, r: 24, color: '#ffcf70' }] });
+SP('garlandBerries', 'garBerries', { scale: 0.5, solid: null });
+SP('stringLights', 'garBulbs', { solid: null, layer: 'floor', lights: [{ fx: 0.3, fy: 0.75, r: 26, color: '#ffe08a' }, { fx: 0.75, fy: 0.75, r: 26, color: '#ffe08a' }] });
+// a little pile of presents built from three sheet gifts
+makers.gifts = () => {
+  const a = sheetSprite('giftRed', 0.42), b = sheetSprite('giftGreen', 0.42), c = sheetSprite('giftCream', 0.38);
+  const cv = document.createElement('canvas');
+  cv.width = 40; cv.height = 26;
+  const x = cv.getContext('2d')!;
+  x.drawImage(b, 11, 0);
+  x.drawImage(a, 0, cv.height - a.height);
+  x.drawImage(c, cv.width - c.width, cv.height - c.height);
+  return { w: 40, h: 26, frames: [cv], solid: [2, 14, 36, 12], shadow: 16 };
+};
+
+
+// ---------- giant plaza tree (drawn at full game resolution in the sheet's style) ----------
+const TREE_W = 120, TREE_H = 164;
+const TIERS = [
+  { top: 16, bot: 46, hw: 19 },
+  { top: 36, bot: 72, hw: 29 },
+  { top: 60, bot: 98, hw: 39 },
+  { top: 86, bot: 126, hw: 49 },
+  { top: 112, bot: 152, hw: 58 },
+];
+const G = { hi: '#86cf6c', lt: '#5fb054', base: '#3f9046', dk: '#2c6f3b', deep: '#1f5230' };
+const SNOW = { base: '#f7f4fc', shade: '#d2cbe8', deep: '#b3abd3' };
+const BULB = ['#ff5a5a', '#ffd84a', '#5fd1ff', '#ff9ad5', '#9bff8a'];
+function plazaTree(stage: number, frame: number): HTMLCanvasElement {
+  const p = new Pix(TREE_W, TREE_H);
+  const r = rng(4242);
+  const cx = TREE_W / 2;
+  // trunk
+  p.rect(cx - 8, 144, 16, 16, C.wood); p.rect(cx - 8, 144, 4, 16, C.woodL); p.rect(cx + 4, 144, 4, 16, C.woodD);
+  p.hline(cx - 9, 159, 18, C.woodDD);
+  // branch tiers, bottom first so upper tiers overlap
+  const halfAt = (t: (typeof TIERS)[number], y: number) => t.hw * Math.pow((y - t.top) / (t.bot - t.top), 0.8) + 2;
+  for (let i = TIERS.length - 1; i >= 0; i--) {
+    const t = TIERS[i];
+    for (let y = t.top; y <= t.bot; y++) {
+      const hw = halfAt(t, y);
+      for (let x = Math.round(cx - hw); x <= Math.round(cx + hw); x++) {
+        // scalloped hem: bumps every 9px along the bottom edge
+        const hem = t.bot - 3 + Math.round(3 * Math.abs(Math.sin(((x - cx) / 9) * Math.PI)));
+        if (y > hem) continue;
+        const rel = (x - cx) / hw; // -1 left .. 1 right
+        const fromHem = hem - y;
+        let c = G.base;
+        if (rel < -0.45) c = G.lt;
+        if (rel < -0.75 && fromHem > 4) c = G.hi;
+        if (rel > 0.4) c = G.dk;
+        if (fromHem < 3) c = rel > 0.2 ? G.deep : G.dk;
+        if (r() < 0.06) c = c === G.base ? G.dk : G.base; // needle texture
+        p.set(x, y, c);
+      }
+    }
+  }
+  // snow: cap on the tip and drooping clumps on each tier's shoulders
+  const clump = (x: number, y: number, rx: number, ry: number) => {
+    p.ellipse(x, y, rx, ry, SNOW.base);
+    for (let xx = Math.floor(x - rx); xx <= x + rx; xx++) {
+      const yb = Math.round(y + ry * Math.sqrt(Math.max(0, 1 - ((xx + 0.5 - x) / rx) ** 2)));
+      p.set(xx, yb, SNOW.shade);
+      if (r() < 0.35) p.set(xx, yb + 1, SNOW.shade); // icicle-ish drips
+    }
+    p.set(Math.round(x - rx * 0.4), Math.round(y - ry * 0.3), '#ffffff');
+  };
+  const heavy = stage === 0 ? 1.25 : 1;
+  clump(cx, 24, 6 * heavy, 5);
+  for (let i = 1; i < TIERS.length; i++) {
+    const t = TIERS[i], y = t.top + (t.bot - t.top) * 0.5;
+    const hw = halfAt(t, y);
+    clump(cx - hw * 0.72, y, 6.5 * heavy, 3.6);
+    clump(cx + hw * 0.68, y + 3, 5.5 * heavy, 3.2);
+    if (i % 2 === 0) clump(cx + (i === 2 ? -6 : 8), t.top + (t.bot - t.top) * 0.7, 5 * heavy, 3);
+  }
+  // swags of lights (+ gold bead garland when complete)
+  if (stage >= 1) {
+    let n = 0;
+    for (let i = 1; i < TIERS.length; i++) {
+      const t = TIERS[i], yb = t.top + (t.bot - t.top) * 0.74;
+      const hw = halfAt(t, yb) * 0.82;
+      for (let x = Math.round(cx - hw); x <= cx + hw; x++) {
+        const y = Math.round(yb + Math.sin(((x - (cx - hw)) / (2 * hw)) * Math.PI) * 5 - (x - cx) * 0.12);
+        if (stage >= 2) p.set(x, y, (x & 1) ? C.gold : C.goldD);
+        if ((x - Math.round(cx - hw)) % 8 === 4) {
+          const col = BULB[n % BULB.length], on = (n + frame) % 3 !== 0;
+          p.rect(x, y + 1, 2, 2, on ? col : G.deep);
+          if (on) p.set(x, y + 1, '#ffffff');
+          n++;
+        }
+      }
+    }
+  }
+  // star on top
+  if (stage >= 1) {
+    const sx = cx, sy = 9, ro = 9, ri = 4;
+    for (let y = 0; y < 20; y++)
+      for (let x = Math.round(sx - 10); x <= sx + 10; x++) {
+        const a = Math.atan2(y + 0.5 - sy, x + 0.5 - sx) + Math.PI / 2, d = Math.hypot(x + 0.5 - sx, y + 0.5 - sy);
+        const seg = ((a % (Math.PI * 0.4)) + Math.PI * 0.4) % (Math.PI * 0.4);
+        const lim = ri + (ro - ri) * Math.abs(1 - seg / (Math.PI * 0.2));
+        if (d <= lim) p.set(x, y, x < sx && y < sy + 1 ? '#ffe98a' : y > sy + 2 ? C.goldD : C.gold);
+      }
+    if (frame % 2) p.set(Math.round(sx) - 2, sy - 2, '#ffffff');
+  } else p.set(cx, 15, SNOW.base);
+  p.outline();
+  return p.canvas();
+}
+for (const st of [0, 1, 2]) {
+  makers['bigTree' + st] = () => ({
+    w: TREE_W, h: TREE_H, shadow: 44,
+    frames: (st === 0 ? [0] : [0, 1, 2]).map((f) => plazaTree(st, f)), fps: 2,
+    solid: [36, 132, 48, 26],
+    lights: st === 0 ? [{ x: 60, y: 84, r: 70, color: '#cfe2ff' }] : [{ x: 60, y: 84, r: 112, color: '#ffcf70', flicker: true }],
+  });
+}

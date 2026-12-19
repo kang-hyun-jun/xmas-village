@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TablesState, TableTopic } from '../shared/types';
-import { Game, type NetLike } from './game/engine';
+import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TablesState, TableTopic, Trick } from '../shared/types';
+import { Game, TRICK_INFO, type NetLike } from './game/engine';
 import { Net } from './game/net';
 import { audio } from './game/audio';
+import { loadSheet } from './game/sheet';
 import type { MapDef } from './game/maps';
 import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
@@ -115,9 +116,11 @@ export default function App() {
     setPhase('play');
   }, [showToast]);
 
-  const join = (name: string, color: CharColor, acc: Accessory) => {
+  const join = async (name: string, color: CharColor, acc: Accessory) => {
     audio.init();
     setConnecting(true);
+    // props are cut from the sprite sheet, so it must be loaded before the map is built
+    await loadSheet().catch((e) => console.error(e));
     const net = new Net({
       status: setConnected,
       welcome: (w) => {
@@ -157,6 +160,7 @@ export default function App() {
       move: (d) => gameRef.current?.moveOther(d),
       update: (d) => gameRef.current?.moveOther(d),
       emote: (id, e) => gameRef.current?.showEmote(id, e),
+      trick: (id, t) => gameRef.current?.showTrick(id, t),
       chat: (m) => {
         if (m.map !== mapRef.current?.id) return;
         if (!m.system) gameRef.current?.say(m.id, m.text);
@@ -174,7 +178,7 @@ export default function App() {
       netRef.current = null;
       setOffline(true);
       const self: PlayerState = { id: 'me', name: name || '손님', color, acc, map: 'lodge', x: 128, y: 136, dir: 'down', moving: false, sit: false, channel: 0 };
-      startGame(self, [], { move() {}, changeMap() {}, emote() {} });
+      startGame(self, [], { move() {}, changeMap() {}, emote() {}, trick() {} });
     }, 4000);
   };
 
@@ -288,8 +292,20 @@ export default function App() {
                 <li><kbd>E</kbd> 상호작용 (앉기, 트리 꾸미기, 커피 주문…)</li>
                 <li><kbd>Enter</kbd> 채팅 · <kbd>Esc</kbd> 닫기</li>
                 <li><kbd>1</kbd>~<kbd>6</kbd> 감정표현</li>
+                <li>아이스링크 얼음 위: <kbd>Space</kbd> 점프 · <kbd>Z</kbd> 회전 · <kbd>X</kbd> 비행기 · <kbd>C</kbd> 기지개 · <kbd>V</kbd> 백조</li>
               </ul>
               <div className="muted small">오두막 문으로 나가면 마을 광장의 소원 트리, 카페, 음악 감상 공간, 아이스링크로 갈 수 있어요. 카페 테이블에서 E를 누르면 앉아서 테이블 사람들끼리 대화해요.</div>
+            </div>
+          )}
+          {map.id === 'rink' && (
+            <div className="panel rink-hud">
+              <div className="pill">⛸ 기술</div>
+              {(Object.keys(TRICK_INFO) as Trick[]).map((t) => (
+                <button key={t} className="trick-btn" onClick={() => gameRef.current?.doTrick(t)}>
+                  <kbd>{TRICK_INFO[t].key}</kbd> {TRICK_INFO[t].label}
+                </button>
+              ))}
+              <div className="muted small">얼음 위에서 방향키로 미끄러져요 · Shift 가속</div>
             </div>
           )}
           {hint && !panel && (

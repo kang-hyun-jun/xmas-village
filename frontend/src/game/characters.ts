@@ -1,5 +1,6 @@
 import type { Accessory, CharColor, Dir, Emote, OrnamentType } from '../../shared/types';
 import { Pix, flipX } from './pix';
+import { SHEET, sheetSprite, type SheetName } from './sheet';
 
 export const CHAR_W = 18;
 export const CHAR_H = 21;
@@ -42,31 +43,65 @@ function hatSide(p: Pix) {
   p.hline(4, 7, 10, WHITE); p.hline(4, 8, 10, WHITE); p.hline(6, 8, 7, WHITE_D);
 }
 
-function makeBird(color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side', frame: number, sit: boolean) {
+type Wings = 'normal' | 'out' | 'up' | 'wide';
+type Feet = 'walk' | 'skate' | 'push' | 'tuck' | 'airplane';
+interface BirdOpt { frame: number; sit: boolean; wings?: Wings; feet?: Feet; crouch?: number; flap?: number }
+
+/** Pix drawn through a movable offset, so the bird can sit inside a larger canvas. */
+class Shifted extends Pix {
+  constructor(w: number, h: number, public ox: number, public oy: number) { super(w, h); }
+  set(x: number, y: number, c: string | null) { super.set(x + this.ox, y + this.oy, c); }
+  get(x: number, y: number) { return super.get(x + this.ox, y + this.oy); }
+}
+
+const BLADE = '#dfe6ef', BLADE_D = '#8a93a3';
+
+function drawBird(p: Shifted, color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side', o: BirdOpt) {
   const pal = PALETTES[color];
-  const p = new Pix(CHAR_W, CHAR_H);
+  const { frame, sit } = o;
+  const wings = o.wings ?? 'normal', feet = o.feet ?? 'walk';
   const walkL = frame === 1, walkR = frame === 3;
-  // feet
+  const blade = (x: number, y: number, w: number) => { p.rect(x, y, w, 1, BLADE); p.set(x + w - 1, y, BLADE_D); };
+  // feet (drawn before crouch so they stay on the ice)
   if (!sit) {
-    if (dir === 'side') {
-      p.rect(walkL ? 5 : 7, 19, 2, 1, BEAK);
-      p.rect(walkR ? 11 : 9, 19, 2, 1, BEAK);
-    } else {
-      if (!walkL) p.rect(6, 19, 2, 1, BEAK); else p.rect(6, 18, 2, 1, BEAK_D);
-      if (!walkR) p.rect(10, 19, 2, 1, BEAK); else p.rect(10, 18, 2, 1, BEAK_D);
+    if (feet === 'walk') {
+      if (dir === 'side') {
+        p.rect(walkL ? 5 : 7, 19, 2, 1, BEAK);
+        p.rect(walkR ? 11 : 9, 19, 2, 1, BEAK);
+      } else {
+        if (!walkL) p.rect(6, 19, 2, 1, BEAK); else p.rect(6, 18, 2, 1, BEAK_D);
+        if (!walkR) p.rect(10, 19, 2, 1, BEAK); else p.rect(10, 18, 2, 1, BEAK_D);
+      }
+    } else if (feet === 'skate') {
+      if (dir === 'side') { p.rect(7, 19, 2, 1, BEAK_D); blade(6, 20, 4); p.rect(10, 19, 2, 1, BEAK); blade(9, 20, 4); }
+      else { p.rect(6, 19, 2, 1, BEAK); blade(5, 20, 3); p.rect(10, 19, 2, 1, BEAK); blade(10, 20, 3); }
+    } else if (feet === 'tuck') {
+      p.rect(6, 18, 2, 1, BEAK); blade(5, 19, 3); p.rect(10, 18, 2, 1, BEAK); blade(10, 19, 3);
+    } else if (feet === 'push') { // side: back foot kicks out behind
+      p.set(4, 18, BEAK_D); p.rect(2, 18, 2, 1, BEAK_D); blade(1, 19, 4);
+      p.rect(9, 19, 2, 1, BEAK); blade(8, 20, 4);
+    } else if (feet === 'airplane') { // side: standing foot + leg stretched back
+      p.rect(9, 19, 2, 1, BEAK); blade(8, 20, 4);
+      p.rect(1, 14, 3, 1, BEAK_D); p.rect(-1, 14, 2, 1, BEAK); blade(-2, 15, 4);
     }
   }
-  // wings (behind body edges for front/back)
-  const wy = 14.5 + (frame % 2 === 1 ? -1 : 0);
+  p.oy += o.crouch ?? 0;
+  const wy = 14.5 + (frame % 2 === 1 && wings === 'normal' ? -1 : 0);
+  const f = o.flap ?? 0;
+  // wings behind the body
   if (dir !== 'side') {
-    p.ellipse(3, wy, 1.6, 2.2, pal.shade);
-    p.ellipse(15, wy, 1.6, 2.2, pal.shade);
-  }
+    if (wings === 'normal') { p.ellipse(3, wy, 1.6, 2.2, pal.shade); p.ellipse(15, wy, 1.6, 2.2, pal.shade); }
+    else if (wings === 'out') { p.ellipse(1, 13, 2.8, 1.5, pal.shade); p.ellipse(17, 13, 2.8, 1.5, pal.shade); }
+    else if (wings === 'up') { p.ellipse(2, 7, 1.5, 2.8, pal.shade); p.ellipse(16, 7, 1.5, 2.8, pal.shade); }
+    else if (wings === 'wide') {
+      p.ellipse(0.5, 11 - f, 3, 1.6, pal.shade); p.ellipse(-1.5, 10 - f * 1.5, 1.6, 1.2, pal.shade);
+      p.ellipse(17.5, 11 - f, 3, 1.6, pal.shade); p.ellipse(19.5, 10 - f * 1.5, 1.6, 1.2, pal.shade);
+    }
+  } else if (wings === 'out') p.ellipse(3, 12, 3, 1.3, pal.shade); // far wing reaching back
   // body
   p.ball(9, 13, 6, 5.5, pal.base, pal.shade, pal.light);
   if (dir === 'down') {
     p.ellipse(9, 15.6, 3.6, 2.6, pal.belly);
-    // eyes
     for (const ex of [6, 10]) {
       p.rect(ex, 11, 2, 2, EYE);
       p.set(ex, 11, '#ffffff');
@@ -88,20 +123,24 @@ function makeBird(color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side',
       p.hline(11, 10, 2, FRAME); p.hline(11, 13, 2, FRAME); p.vline(10, 11, 2, FRAME); p.vline(13, 11, 2, FRAME);
       p.hline(6, 11, 4, FRAME);
     } else p.set(13, 14, '#ff9aa8');
-    // wing
-    p.ellipse(7, wy, 2.6, 2, pal.shade);
-    p.set(6, wy - 1, pal.base);
+    // near wing
+    if (wings === 'out') { p.ellipse(15, 13.5, 3.2, 1.3, pal.shade); p.set(14, 13, pal.base); }
+    else { p.ellipse(7, wy, 2.6, 2, pal.shade); p.set(6, wy - 1, pal.base); }
   } else {
-    // back: tail tuft
     p.rect(8, 17, 2, 1, pal.shade);
   }
   if (acc === 'scarf') {
     const y = 15;
-    for (let x = 3; x <= 14; x++) if (p.get(x, y)) { p.set(x, y, RED); p.set(x, y + 1, x % 3 === 0 ? WHITE : RED_D); }
+    for (let x = 3; x <= 14; x++) if (p.get(x, y) && (wings === 'normal' || p.inEllipse(x, y, 9, 13, 6, 5.5))) { p.set(x, y, RED); p.set(x, y + 1, x % 3 === 0 ? WHITE : RED_D); }
     if (dir !== 'up') { p.rect(dir === 'side' ? 5 : 11, 17, 2, 2, RED); p.set(dir === 'side' ? 5 : 11, 18, WHITE); }
     else { p.rect(8, 17, 2, 2, RED); }
   }
   if (dir === 'side') hatSide(p); else hatFront(p);
+}
+
+function makeBird(color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side', frame: number, sit: boolean) {
+  const p = new Shifted(CHAR_W, CHAR_H, 0, 0);
+  drawBird(p, color, acc, dir, { frame, sit });
   p.outline();
   return p.canvas();
 }
@@ -155,49 +194,80 @@ export function emoteSprite(e: Emote) {
   return c;
 }
 
-// ---------- tree ornaments (9x9) ----------
-const ornCache = new Map<string, HTMLCanvasElement>();
+// ---------- tree ornaments ----------
+const ORN_SHEET: Record<OrnamentType, SheetName> = {
+  ball: 'ornRed', gold: 'ornGold', bell: 'starGold', candy: 'caneRed', gift: 'giftRed',
+  bow: 'bowRed', stocking: 'stocking', candle: 'ornBlue', wreath: 'wreath',
+};
+/** Tree ornament sprite: sheet art converted to ~13px pixel art. */
 export function ornamentSprite(t: OrnamentType) {
-  let c = ornCache.get(t);
-  if (c) return c;
-  const p = new Pix(11, 11);
-  const GOLD = '#f5c33b', GOLD_D = '#b8861d', GREEN = '#2f7a3f';
-  switch (t) {
-    case 'ball': p.rect(5, 1, 1, 2, GOLD); p.ball(5.5, 6, 3.5, 3.5, RED, RED_D, '#ffb3b3'); break;
-    case 'gold': p.rect(5, 1, 1, 2, '#9aa0ac'); p.ball(5.5, 6, 3.5, 3.5, GOLD, GOLD_D, '#fff1a8'); break;
-    case 'bell':
-      p.tri(5.5, 2, 8, 8, GOLD); p.hline(2, 8, 7, GOLD_D); p.set(5, 9, GOLD_D); p.set(4, 4, '#fff1a8'); p.set(5, 1, RED);
-      break;
-    case 'candy':
-      for (let y = 3; y <= 9; y++) p.set(6, y, y % 2 ? RED : WHITE);
-      p.set(5, 2, WHITE); p.set(4, 2, RED); p.set(3, 3, WHITE); p.set(3, 4, RED);
-      break;
-    case 'gift':
-      p.rect(2, 4, 7, 6, RED); p.vline(5, 4, 6, GOLD); p.hline(2, 6, 7, GOLD);
-      p.set(4, 3, GOLD); p.set(6, 3, GOLD); p.set(3, 2, GOLD); p.set(7, 2, GOLD);
-      break;
-    case 'bow':
-      p.ellipse(3, 4.5, 2.2, 2, RED); p.ellipse(8, 4.5, 2.2, 2, RED); p.rect(5, 3, 1, 3, RED_D);
-      p.set(4, 7, RED); p.set(3, 8, RED); p.set(6, 7, RED); p.set(7, 8, RED);
-      break;
-    case 'stocking':
-      p.rect(3, 1, 4, 2, WHITE); p.rect(3, 3, 4, 4, RED); p.rect(3, 7, 6, 2, RED); p.set(8, 7, RED_D);
-      break;
-    case 'candle':
-      p.set(5, 1, '#ffd866'); p.set(5, 2, '#ff9a2a'); p.rect(4, 3, 3, 6, WHITE); p.set(6, 4, WHITE_D); p.hline(3, 9, 5, GOLD);
-      break;
-    case 'wreath':
-      p.ellipse(5.5, 5.5, 4, 4, GREEN); p.ellipse(5.5, 5.5, 1.8, 1.8, null);
-      p.set(3, 3, RED); p.set(8, 4, RED); p.set(4, 8, RED); p.rect(5, 8, 2, 2, RED);
-      break;
-  }
-  p.outline();
-  c = p.canvas();
-  ornCache.set(t, c);
-  return c;
+  const [, , w, h] = SHEET[ORN_SHEET[t]];
+  return sheetSprite(ORN_SHEET[t], 13 / Math.max(w, h), 8);
 }
 
 export const ORNAMENT_LABEL: Record<OrnamentType, string> = {
-  ball: '빨간 오너먼트', gold: '금빛 방울', bell: '종', candy: '지팡이 사탕', gift: '선물상자',
-  bow: '리본', stocking: '양말', candle: '촛불', wreath: '리스',
+  ball: '빨간 오너먼트', gold: '금빛 오너먼트', bell: '반짝 별', candy: '지팡이 사탕', gift: '선물상자',
+  bow: '리본', stocking: '양말', candle: '눈꽃 오너먼트', wreath: '리스',
 };
+
+
+// ---------- ice skating poses (same bird, bigger canvas so wings/legs can reach out) ----------
+export const SKATE_W = 26;
+export const SKATE_H = 25;
+/** Where the 18×21 village sprite sits inside the skate canvas (feet line up). */
+export const SKATE_OFF = { x: 4, y: 3 };
+export type SkatePose = 'idle' | 'glide' | 'spin' | 'jump' | 'airplane' | 'stretch' | 'swan';
+export const SKATE_POSES: { pose: SkatePose; label: string; frames: number }[] = [
+  { pose: 'idle', label: '서기', frames: 1 },
+  { pose: 'glide', label: '활주', frames: 2 },
+  { pose: 'spin', label: '회전', frames: 4 },
+  { pose: 'jump', label: '점프', frames: 3 },
+  { pose: 'airplane', label: '비행기', frames: 2 },
+  { pose: 'stretch', label: '기지개', frames: 2 },
+  { pose: 'swan', label: '백조', frames: 2 },
+];
+
+function skateCanvas(color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side', o: BirdOpt) {
+  const p = new Shifted(SKATE_W, SKATE_H, SKATE_OFF.x, SKATE_OFF.y);
+  drawBird(p, color, acc, dir, o);
+  p.outline();
+  return p.canvas();
+}
+const skateCache = new Map<string, HTMLCanvasElement>();
+/** Skating sprite; `dir` matters for idle/glide (left is mirrored). */
+export function skateSprite(color: CharColor, acc: Accessory, pose: SkatePose, dir: Dir, frame: number): HTMLCanvasElement {
+  const key = `${color}|${acc}|${pose}|${dir}|${frame}`;
+  let c = skateCache.get(key);
+  if (c) return c;
+  const side = dir === 'left' || dir === 'right';
+  if (dir === 'left' && pose !== 'spin') c = flipX(skateSprite(color, acc, pose, 'right', frame));
+  else {
+    const base = { frame: 0, sit: false };
+    switch (pose) {
+      case 'idle': c = skateCanvas(color, acc, side ? 'side' : (dir as 'down' | 'up'), { ...base, feet: 'skate' }); break;
+      case 'glide':
+        c = side
+          ? skateCanvas(color, acc, 'side', { ...base, feet: frame % 2 ? 'skate' : 'push', wings: frame % 2 ? 'normal' : 'out' })
+          : skateCanvas(color, acc, dir as 'down' | 'up', { ...base, feet: 'skate', wings: frame % 2 ? 'normal' : 'out' });
+        break;
+      case 'spin': {
+        const d = (['down', 'side', 'up', 'side'] as const)[frame % 4];
+        c = skateCanvas(color, acc, d, { ...base, feet: 'skate', wings: 'out' });
+        if (frame % 4 === 3) c = flipX(c);
+        break;
+      }
+      case 'jump':
+        c = [
+          () => skateCanvas(color, acc, 'down', { ...base, feet: 'skate', wings: 'normal', crouch: 1 }),
+          () => skateCanvas(color, acc, 'down', { ...base, feet: 'tuck', wings: 'up', crouch: -2 }),
+          () => skateCanvas(color, acc, 'down', { ...base, feet: 'skate', wings: 'out', crouch: 1 }),
+        ][frame % 3]();
+        break;
+      case 'airplane': c = skateCanvas(color, acc, 'side', { ...base, feet: 'airplane', wings: 'out', crouch: frame % 2 }); break;
+      case 'stretch': c = skateCanvas(color, acc, 'down', { ...base, feet: 'skate', wings: 'up', crouch: frame % 2 ? -1 : 0 }); break;
+      case 'swan': c = skateCanvas(color, acc, 'down', { ...base, feet: 'skate', wings: 'wide', flap: frame % 2 ? 2 : 0 }); break;
+    }
+  }
+  skateCache.set(key, c!);
+  return c!;
+}

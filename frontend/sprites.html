@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>캐릭터 스케이트 동작 미리보기</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri/dist/galmuri.css" />
+  <style>
+    body { margin: 0; padding: 24px; background: #2a2448; color: #fff1d6; font-family: Galmuri11, monospace; }
+    h1 { font-size: 18px; margin: 0 0 4px; } h2 { font-size: 14px; margin: 24px 0 8px; color: #f5c33b; }
+    p { margin: 0 0 12px; font-size: 12px; color: #c9c0e8; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .cell { background: #dfe9f5; border: 3px solid #24161f; border-radius: 8px; padding: 6px; text-align: center; color: #24161f; font-size: 11px; }
+    .cell.ice { background: linear-gradient(#cfe6f7, #a9d0ee); }
+        .bar { display: flex; flex-wrap: wrap; gap: 6px; } .bar button { font-family: inherit; background: #3a2f63; color: #fff1d6; border: 2px solid #24161f; border-radius: 6px; padding: 4px 10px; cursor: pointer; } .bar button.on { background: #f5c33b; color: #24161f; }
+    canvas { image-rendering: pixelated; display: block; }
+  </style>
+</head>
+<body>
+  <h1>⛸️ 마을 캐릭터 스케이트 동작</h1>
+  <p>마을 캐릭터 그림 그대로, 색과 액세서리를 바꿔 볼 수 있어요. (6배 확대)</p>
+  <div id="root"></div>
+  <script type="module" src="/src/sprites-preview.ts"></script>
+</body>
+</html>

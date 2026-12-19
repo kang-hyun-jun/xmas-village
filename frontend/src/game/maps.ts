@@ -76,9 +76,11 @@ function lodge(): MapDef {
   room(m, 'brick', 'walltop', 'wood', 7);
   m.music = 'lodge'; m.darkness = 0.12; m.tint = '#3a2010';
   m.spawn = { x: 128, y: 136 };
-  for (let x = 16; x < 240; x += 32) P(m, 'garland', x, 36);
+  for (let x = 6; x < 240; x += 42) P(m, 'garland', x, 36);
   P(m, 'window', 30, 10); P(m, 'window', 190, 10);
   P(m, 'fireplace', 104, 16);
+  P(m, 'stockingDeco', 112, 34); P(m, 'stockingDeco', 132, 34);
+  P(m, 'reindeer', 74, 10);
   P(m, 'bookshelf', 18, 22);
   P(m, 'xmasTree', 200, 30);
   P(m, 'gifts', 194, 74);
@@ -121,7 +123,7 @@ function town(): MapDef {
   m.labels.push({ x: 384, y: 4, text: '🔥 벽난로 오두막' });
   m.labels.push({ x: 648, y: 38, text: '☕ 카페' });
   // giant tree + gifts
-  P(m, 'bigTree', TOWN_TREE.x - 56, 212, 'bigTree');
+  P(m, 'bigTree', TOWN_TREE.x - 60, 206, 'bigTree');
   P(m, 'gifts', 328, 346); P(m, 'gifts', 414, 348); P(m, 'gifts', 368, 370);
   m.interacts.push({ x: TOWN_TREE.x, y: 394, r: 46, kind: 'tree', label: '트리 꾸미기 · 메시지 남기기' });
   m.labels.push({ x: TOWN_TREE.x, y: 190, text: '🎄 모두의 소원 트리' });
@@ -139,9 +141,19 @@ function town(): MapDef {
   P(m, 'bench', 112, 400); P(m, 'bench', 620, 400);
   // ice rink gate (bottom)
   P(m, 'rinkGate', 352, 530);
-  m.interacts.push({ x: 384, y: 552, r: 34, kind: 'rink', label: '아이스링크 둘러보기' });
-  m.labels.push({ x: 384, y: 500, text: '⛸ 아이스링크 · 준비 중' });
-  for (let x = 16; x < 752; x += 16) if (x < 344 || x > 416) P(m, 'fence', x, 580);
+  m.portals.push({ x: 368, y: 556, w: 32, h: 12, to: 'rink', tx: 352, ty: 452, dir: 'up' });
+  m.labels.push({ x: 384, y: 500, text: '⛸ 아이스링크' });
+  for (let x = 0; x < 760; x += 34) if (x + 35 < 352 || x > 416) P(m, 'fence', x, 584);
+  // extra decorations from the asset sheet
+  P(m, 'stoneLantern', 336, 92); P(m, 'stoneLantern', 412, 92);
+  P(m, 'signpost', 246, 160); P(m, 'hangSign', 486, 152);
+  P(m, 'lampDouble', 326, 468); P(m, 'lampDouble', 408, 468);
+  P(m, 'bushLights', 150, 172); P(m, 'bushLights', 590, 172);
+  P(m, 'hollyBush', 690, 272); P(m, 'hollyBush', 200, 360);
+  P(m, 'bareTree', 110, 430); P(m, 'bareTree', 630, 430);
+  P(m, 'rocks', 236, 430); P(m, 'stump', 520, 440); P(m, 'rocks', 690, 340);
+  P(m, 'snowMound', 520, 250); P(m, 'snowMoundS', 180, 476); P(m, 'snowPile', 40, 180);
+  P(m, 'steppingStones', 616, 330);
   // lamps along the top road
   for (const x of [20, 236, 514, 740]) P(m, 'lamp', x, 164);
   for (const [x, y] of [[200, 176], [536, 176], [30, 190], [700, 190]] as [number, number][]) P(m, 'bush', x, y);
@@ -170,7 +182,7 @@ function cafe(): MapDef {
   m.music = 'cafe'; m.darkness = 0.08; m.tint = '#3a1c08';
   m.spawn = { x: 192, y: 272 };
   // walls
-  for (let x = 16; x < 368; x += 32) P(m, 'garland', x, 54);
+  for (let x = 6; x < 368; x += 42) P(m, 'garlandLanterns', x, 52);
   P(m, 'bookshelf', 22, 24);
   P(m, 'curtainWindow', 62, 10);
   P(m, 'shelfJars', 132, 12);
@@ -181,6 +193,7 @@ function cafe(): MapDef {
   P(m, 'cakeCase', 150, 54);
   P(m, 'counter', 204, 58);
   P(m, 'espresso', 288, 62);
+  P(m, 'gingerHouse', 214, 46); P(m, 'gingerbread', 264, 52); P(m, 'hollyDeco', 160, 48);
   P(m, 'aSign', 330, 86);
   m.interacts.push({ x: 244, y: 100, r: 24, kind: 'coffee', label: '커피 주문' });
   // cozy corner: tree, fireplace, armchairs
@@ -224,6 +237,57 @@ function cafe(): MapDef {
   return m;
 }
 
+// ---------------- Ice rink ----------------
+/** Inner ice area (tiles) and its rounded-corner radius. */
+export const RINK = { x: 5, y: 7, w: 34, h: 18, r: 4 };
+function inRounded(x: number, y: number, rx: number, ry: number, w: number, h: number, r: number) {
+  if (x < rx || y < ry || x >= rx + w || y >= ry + h) return false;
+  const cx = Math.max(rx + r, Math.min(rx + w - r, x + 0.5));
+  const cy = Math.max(ry + r, Math.min(ry + h - r, y + 0.5));
+  return Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r;
+}
+function rink(): MapDef {
+  const m = blank('rink', '아이스링크', 44, 30, 'snow');
+  m.outdoor = true; m.darkness = 0.22; m.tint = '#4a3a7a'; m.music = 'outdoor';
+  m.spawn = { x: 352, y: 452 };
+  const R = RINK;
+  for (let y = 0; y < m.h; y++)
+    for (let x = 0; x < m.w; x++) {
+      if (inRounded(x, y, R.x, R.y, R.w, R.h, R.r)) m.tiles[y][x] = 'rinkice';
+      else if (inRounded(x, y, R.x - 1, R.y - 1, R.w + 2, R.h + 2, R.r + 1)) { m.tiles[y][x] = 'board'; m.solid[y][x] = true; }
+    }
+  // side walls get the vertical board look
+  const ice = (x: number, y: number) => m.tiles[y]?.[x] === 'rinkice';
+  for (let y = 0; y < m.h; y++)
+    for (let x = 0; x < m.w; x++)
+      if (m.tiles[y][x] === 'board' && (ice(x - 1, y) || ice(x + 1, y)) && !ice(x, y - 1) && !ice(x, y + 1)) m.tiles[y][x] = 'boardV';
+  // openings in the boards: bottom centre and left side
+  paint(m, 21, R.y + R.h, 2, 1, 'rinkice', false);
+  paint(m, R.x - 1, 15, 1, 2, 'rinkice', false);
+  paint(m, 21, R.y + R.h + 1, 2, m.h - (R.y + R.h + 1), 'path');
+  paint(m, 1, 15, R.x - 2, 2, 'path');
+  // lights over the rink
+  for (let x = 40; x < 704; x += 128) P(m, 'lamp', x - 7, 40);
+  for (let x = 34; x < 660; x += 57) P(m, 'stringLights', x, 50);
+  P(m, 'xmasTreeM', 328, 20);
+  for (const [x, y] of [[0, 0], [60, 4], [150, 0], [230, 6], [420, 6], [500, 0], [590, 4], [672, 0], [0, 120], [0, 300], [672, 120], [672, 220], [672, 320]] as [number, number][]) P(m, 'pine', x, y);
+  for (const [x, y] of [[270, 26], [400, 26]] as [number, number][]) P(m, 'pineSmall', x, y);
+  // bottom: skate rental, benches, hot cocoa
+  P(m, 'skateBooth', 40, 410);
+  m.interacts.push({ x: 68, y: 466, r: 26, kind: 'sign', label: '스케이트 빌리기', text: '⛸ 반짝이는 스케이트를 신었어요! 얼음 위에서 Space·Z·X·C·V로 기술을 써 보세요' });
+  P(m, 'bench', 232, 432); P(m, 'benchIron', 436, 430);
+  m.interacts.push(seat(244, 446), seat(262, 446), seat(452, 446), seat(472, 446));
+  P(m, 'stoneLantern', 306, 424); P(m, 'stoneLantern', 378, 424);
+  P(m, 'bushLights', 176, 440); P(m, 'rocks', 560, 410); P(m, 'snowMound', 120, 404);
+  P(m, 'cocoaCart', 600, 418);
+  m.interacts.push({ x: 624, y: 468, r: 26, kind: 'coffee', label: '핫초코 받기', text: '☕ 마시멜로 듬뿍 핫초코를 받았어요' });
+  P(m, 'snowman', 150, 430); P(m, 'gifts', 540, 446);
+  m.portals.push({ x: 336, y: 470, w: 32, h: 10, to: 'town', tx: 384, ty: 526, dir: 'up' });
+  m.portals.push({ x: 0, y: 240, w: 8, h: 32, to: 'town', tx: 384, ty: 526, dir: 'up' });
+  m.labels.push({ x: 352, y: 4, text: '⛸ 아이스링크 · 얼음 위에서 Space Z X C V로 기술!' });
+  return m;
+}
+
 // ---------------- DJ lounge ----------------
 function dj(): MapDef {
   const m = blank('dj', '음악 감상 공간', 20, 14, 'dj');
@@ -244,7 +308,7 @@ function dj(): MapDef {
   return m;
 }
 
-export const MAPS: Record<MapId, MapDef> = { lodge: lodge(), town: town(), cafe: cafe(), dj: dj() };
+export const MAPS: Record<MapId, MapDef> = { lodge: lodge(), town: town(), cafe: cafe(), dj: dj(), rink: rink() };
 export const tileSolid = (m: MapDef, tx: number, ty: number) =>
   tx < 0 || ty < 0 || tx >= m.w || ty >= m.h ? true : m.solid[ty][tx];
 export const mapPx = (m: MapDef) => ({ w: m.w * T, h: m.h * T });

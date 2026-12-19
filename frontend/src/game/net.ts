@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import type { ChatMsg, Emote, MapId, Ornament, PlayerState, SeatInfo, TableChatMsg, TablesState, TableTopic, Welcome } from '../../shared/types';
+import type { ChatMsg, Emote, MapId, Ornament, PlayerState, SeatInfo, TableChatMsg, TablesState, TableTopic, Trick, Welcome } from '../../shared/types';
 
 export interface NetHandlers {
   welcome(w: Welcome): void;
@@ -12,6 +12,7 @@ export interface NetHandlers {
   move(d: Partial<PlayerState> & { id: string }): void;
   update(d: Partial<PlayerState> & { id: string }): void;
   emote(id: string, e: Emote): void;
+  trick(id: string, t: Trick): void;
   chat(m: ChatMsg): void;
   treeAdded(o: Ornament): void;
   online(n: number): void;
@@ -40,6 +41,7 @@ export class Net {
     s.on('player:move', h.move);
     s.on('player:update', h.update);
     s.on('player:emote', (d: { id: string; emote: Emote }) => h.emote(d.id, d.emote));
+    s.on('player:trick', (d: { id: string; trick: Trick }) => h.trick(d.id, d.trick));
     s.on('chat', h.chat);
     s.on('tree:added', h.treeAdded);
     s.on('online', h.online);
@@ -66,6 +68,9 @@ export class Net {
   }
   chat(text: string) {
     this.socket.emit('chat', text);
+  }
+  trick(t: Trick) {
+    this.socket.emit('trick', t);
   }
   emote(e: Emote) {
     this.socket.emit('emote', e);

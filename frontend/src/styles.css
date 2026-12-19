@@ -154,3 +154,9 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12px
 .vote-label, .vote-count { position: relative; }
 .vote-count { font-size: 10px; color: #8e5a34; }
 .table-chat .chat-list { height: 140px; }
+
+/* ---------- ice rink trick panel ---------- */
+.rink-hud { position: absolute; left: 16px; top: 64px; display: flex; flex-direction: column; gap: 6px; padding: 10px; width: 170px; background: rgba(30, 48, 80, 0.9); border-color: #8db8f0; }
+.trick-btn { display: flex; align-items: center; gap: 8px; font-family: inherit; font-size: 12px; color: #eaf6ff; background: rgba(255, 255, 255, 0.08); border: 2px solid #3a62a8; border-radius: 8px; padding: 4px 8px; cursor: pointer; text-align: left; }
+.trick-btn:hover { background: rgba(141, 184, 240, 0.25); }
+.trick-btn kbd { min-width: 44px; text-align: center; }

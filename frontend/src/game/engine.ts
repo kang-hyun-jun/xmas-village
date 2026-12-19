@@ -1,7 +1,7 @@
-import type { Dir, Emote, MapId, Ornament, PlayerState, SeatInfo, TablesState } from '../../shared/types';
+import type { Dir, Emote, MapId, Ornament, PlayerState, SeatInfo, TablesState, Trick } from '../../shared/types';
 import { EMOTES } from '../../shared/types';
 import { prop, tileSprite, T, type Light, type PropDef } from './art';
-import { birdSprite, emoteSprite, ornamentSprite, CHAR_W, CHAR_H } from './characters';
+import { birdSprite, emoteSprite, ornamentSprite, skateSprite, CHAR_W, CHAR_H, SKATE_OFF, type SkatePose } from './characters';
 import { MAPS, tileSolid, type Interact, type MapDef, type PropInst } from './maps';
 
 export interface Avatar extends PlayerState {
@@ -10,7 +10,19 @@ export interface Avatar extends PlayerState {
   anim: number;
   bubble?: { text: string; until: number };
   emote?: { e: Emote; until: number };
+  trick?: { t: Trick; start: number };
 }
+
+/** Trick length (s), key and label. */
+export const TRICK_INFO: Record<Trick, { dur: number; key: string; code: string; label: string }> = {
+  jump: { dur: 0.75, key: 'Space', code: 'Space', label: '점프' },
+  spin: { dur: 1.3, key: 'Z', code: 'KeyZ', label: '빙글 회전' },
+  airplane: { dur: 2.2, key: 'X', code: 'KeyX', label: '비행기' },
+  stretch: { dur: 1.6, key: 'C', code: 'KeyC', label: '기지개' },
+  swan: { dur: 2.2, key: 'V', code: 'KeyV', label: '백조' },
+};
+const TRICK_BY_CODE = new Map(Object.entries(TRICK_INFO).map(([t, i]) => [i.code, t as Trick]));
+const SKATE = { accel: 300, max: 125, boost: 170, drag: 0.6, coast: 1.1 };
 
 export interface GameEvents {
   onMapChange(map: MapDef): void;
@@ -26,6 +38,7 @@ export interface NetLike {
   move(s: Pick<PlayerState, 'x' | 'y' | 'dir' | 'moving' | 'sit'>): void;
   changeMap(map: MapId, x: number, y: number): void;
   emote(e: Emote): void;
+  trick(t: Trick): void;
 }
 
 interface Placed { inst: PropInst; def: PropDef; solid?: [number, number, number, number] }
@@ -51,7 +64,8 @@ export class Game {
   private placed: Placed[] = [];
   private light = document.createElement('canvas');
   private snow: { x: number; y: number; s: number; v: number; ph: number }[] = [];
-  private prints: { x: number; y: number; t: number }[] = [];
+  private prints: { x: number; y: number; t: number; ice?: boolean }[] = [];
+  private vel = { x: 0, y: 0 };
   private lastPrint = { x: 0, y: 0 };
   private cam = { x: 0, y: 0 };
   private time = 0;
@@ -128,6 +142,26 @@ export class Game {
   doEmote(e: Emote) {
     this.showEmote(this.me.id, e);
     this.net.emote(e);
+  }
+  showTrick(id: string, t: Trick) {
+    const a = id === this.me?.id ? this.me : this.others.get(id);
+    if (a) a.trick = { t, start: this.time };
+  }
+  /** Is this avatar standing on rink ice (skating mode)? */
+  onIce(a: { x: number; y: number }) {
+    if (this.map?.id !== 'rink') return false;
+    const tx = Math.floor(a.x / T), ty = Math.floor((a.y - 2) / T);
+    return this.map.tiles[ty]?.[tx] === 'rinkice';
+  }
+  private trickActive(a: Avatar) {
+    return !!a.trick && this.time - a.trick.start < TRICK_INFO[a.trick.t].dur;
+  }
+  doTrick(t: Trick) {
+    const me = this.me;
+    if (!this.onIce(me) || me.sit) { this.ev.onToast('⛸ 얼음 위에서만 기술을 쓸 수 있어요'); return; }
+    if (this.trickActive(me)) return;
+    this.showTrick(me.id, t);
+    this.net.trick(t);
   }
   setChannel(ch: number) {
     this.me.channel = ch;
@@ -207,6 +241,8 @@ export class Game {
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     if (k === 'e' && !e.repeat) this.interact();
     if (/^[1-6]$/.test(k) && !e.repeat) this.doEmote(EMOTES[Number(k) - 1]);
+    const trick = this.map?.id === 'rink' ? TRICK_BY_CODE.get(e.code) : undefined;
+    if (trick && !e.repeat) this.doTrick(trick);
     this.keys.add(k);
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
@@ -261,7 +297,7 @@ export class Game {
         break;
       case 'coffee':
         this.doEmote('steam');
-        this.ev.onToast('☕ 따뜻한 바닐라 라떼를 받았어요');
+        this.ev.onToast(h.text ?? '☕ 따뜻한 바닐라 라떼를 받았어요');
         break;
       case 'sign':
         this.ev.onToast(h.text ?? '');
@@ -329,7 +365,8 @@ export class Game {
       if (k.has('arrowdown') || k.has('s')) vy += 1;
     }
     if ((vx || vy) && me.sit) this.stand();
-    if (vx || vy) {
+    if (this.onIce(me) && !me.sit) this.skate(vx, vy, dt);
+    else if (vx || vy) {
       const len = Math.hypot(vx, vy);
       const sp = (SPEED * (this.keys.has('shift') ? 1.5 : 1) * dt) / len;
       if (Math.abs(vx) > Math.abs(vy) || (vx && !vy)) me.dir = vx < 0 ? 'left' : 'right';
@@ -340,12 +377,14 @@ export class Game {
       if (!this.blocked(me.x, ny)) me.y = ny;
       me.moving = true;
       me.anim += dt;
+      this.vel = { x: (vx / len) * SPEED, y: (vy / len) * SPEED }; // carry walking speed onto the ice
       if (this.map.outdoor && Math.hypot(me.x - this.lastPrint.x, me.y - this.lastPrint.y) > 7) {
         this.prints.push({ x: me.x, y: me.y, t: this.time });
         this.lastPrint = { x: me.x, y: me.y };
         if (this.prints.length > 120) this.prints.shift();
       }
-    } else me.moving = false;
+    } else { me.moving = false; this.vel = { x: 0, y: 0 }; }
+    if (me.trick && !this.trickActive(me)) me.trick = undefined;
 
     // portals
     if (this.fade.dir === 0)
@@ -387,10 +426,45 @@ export class Game {
       if (d > 120) { o.x = o.tx; o.y = o.ty; }
       else { const f = Math.min(1, dt * 12); o.x += (o.tx - o.x) * f; o.y += (o.ty - o.y) * f; }
       if (o.moving || d > 1) o.anim += dt;
+      if (o.trick && !this.trickActive(o)) o.trick = undefined;
     }
 
     // camera
     this.updateCamera(dt);
+  }
+
+  /** Ice movement: accelerate toward input, glide with little friction, bounce off the boards. */
+  private skate(ix: number, iy: number, dt: number) {
+    const me = this.me, v = this.vel;
+    const trick = this.trickActive(me) ? me.trick!.t : null;
+    if (ix || iy) {
+      const len = Math.hypot(ix, iy);
+      const a = SKATE.accel * (trick ? 0.35 : 1) * dt;
+      v.x += (ix / len) * a; v.y += (iy / len) * a;
+      if (!trick) {
+        if (Math.abs(ix) > Math.abs(iy) || (ix && !iy)) me.dir = ix < 0 ? 'left' : 'right';
+        else me.dir = iy < 0 ? 'up' : 'down';
+      }
+    }
+    const drag = trick === 'airplane' || trick === 'swan' ? 0.25 : ix || iy ? SKATE.drag : SKATE.coast;
+    const k = Math.exp(-drag * dt);
+    v.x *= k; v.y *= k;
+    const max = this.keys.has('shift') ? SKATE.boost : SKATE.max;
+    const sp = Math.hypot(v.x, v.y);
+    if (sp > max) { v.x *= max / sp; v.y *= max / sp; }
+    const nx = me.x + v.x * dt;
+    if (this.blocked(nx, me.y)) v.x *= -0.45; else me.x = nx;
+    const ny = me.y + v.y * dt;
+    if (this.blocked(me.x, ny)) v.y *= -0.45; else me.y = ny;
+    const speed = Math.hypot(v.x, v.y);
+    if (speed < 3 && !ix && !iy) { v.x = 0; v.y = 0; }
+    me.moving = speed > 8;
+    me.anim += dt;
+    if (speed > 30 && Math.hypot(me.x - this.lastPrint.x, me.y - this.lastPrint.y) > 6) {
+      this.prints.push({ x: me.x, y: me.y, t: this.time, ice: true });
+      this.lastPrint = { x: me.x, y: me.y };
+      if (this.prints.length > 160) this.prints.shift();
+    }
   }
 
   private viewW() { return this.canvas.width / this.S; }
@@ -442,6 +516,12 @@ export class Game {
     for (const p of this.prints) {
       const age = this.time - p.t;
       if (age > 12) continue;
+      if (p.ice) {
+        ctx.globalAlpha = 0.7 * (1 - age / 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(p.x) - 2, Math.round(p.y), 4, 1);
+        continue;
+      }
       ctx.globalAlpha = 0.35 * (1 - age / 12);
       ctx.fillStyle = '#8f9dba';
       ctx.fillRect(Math.round(p.x) - 3, Math.round(p.y) - 1, 2, 1);
@@ -449,9 +529,18 @@ export class Game {
     }
     ctx.globalAlpha = 1;
 
+    // ground shadows under props
+    ctx.fillStyle = 'rgba(30,24,60,0.22)';
+    for (const p of this.placed) {
+      const sh = p.def.shadow;
+      if (!sh) continue;
+      ctx.beginPath();
+      ctx.ellipse(p.inst.x + p.def.w / 2, p.inst.y + p.def.h - 2, sh, Math.max(2, sh * 0.28), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // floor props
     const frameOf = (d: PropDef) => d.frames[d.fps ? Math.floor(this.time * d.fps) % d.frames.length : 0];
-    for (const p of this.placed) if (p.def.layer === 'floor') ctx.drawImage(frameOf(p.def), p.inst.x, p.inst.y);
+    for (const p of this.placed) if (p.def.layer === 'floor') ctx.drawImage(frameOf(p.def), p.inst.x, p.inst.y, p.def.w, p.def.h);
 
     // y-sorted entities
     type D = { y: number; draw: () => void };
@@ -461,7 +550,7 @@ export class Game {
       list.push({
         y: p.inst.y + (p.def.sortY ?? p.def.h),
         draw: () => {
-          ctx.drawImage(frameOf(p.def), p.inst.x, p.inst.y);
+          ctx.drawImage(frameOf(p.def), p.inst.x, p.inst.y, p.def.w, p.def.h);
           if (p.inst.id === 'bigTree') this.drawOrnaments(p.inst.x, p.inst.y, p.def);
         },
       });
@@ -501,9 +590,9 @@ export class Game {
   }
 
   private ornamentPos(o: Ornament, px: number, py: number, def: PropDef) {
-    const top = py + def.h * 0.14, bottom = py + def.h * 0.8;
+    const top = py + def.h * 0.14, bottom = py + def.h * 0.86;
     const y = top + o.v * (bottom - top);
-    const half = (def.w * 0.95) / 2 * (0.2 + 0.75 * o.v);
+    const half = def.w * 0.38 * (0.2 + 0.75 * o.v);
     return { x: px + def.w / 2 + o.u * 2 * half, y };
   }
   private drawOrnaments(px: number, py: number, def: PropDef) {
@@ -511,8 +600,9 @@ export class Game {
       const { x, y } = this.ornamentPos(o, px, py, def);
       const spr = ornamentSprite(o.type);
       const big = o.id === this.hoverId;
-      if (big) this.ctx.drawImage(spr, Math.round(x - 8), Math.round(y - 8), 16, 16);
-      else this.ctx.drawImage(spr, Math.round(x - 5), Math.round(y - 5));
+      const k = big ? 1.5 : 1;
+      const w = spr.width * k, h = spr.height * k;
+      this.ctx.drawImage(spr, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
     }
   }
   private updateHover(ox: number, oy: number) {
@@ -537,8 +627,37 @@ export class Game {
     this.canvas.style.cursor = best ? 'pointer' : 'default';
   }
 
+  /** Skating pose, frame and jump height for an avatar on the ice. */
+  private skatePose(a: Avatar, moving: boolean): { pose: SkatePose; frame: number; lift: number } {
+    if (this.trickActive(a)) {
+      const t = a.trick!.t, el = this.time - a.trick!.start, p = el / TRICK_INFO[t].dur;
+      if (t === 'jump') {
+        const air = p >= 0.15 && p < 0.85;
+        return { pose: 'jump', frame: p < 0.15 ? 0 : air ? 1 : 2, lift: air ? Math.sin(((p - 0.15) / 0.7) * Math.PI) * 16 : 0 };
+      }
+      if (t === 'spin') return { pose: 'spin', frame: Math.floor(el / 0.09) % 4, lift: 0 };
+      return { pose: t, frame: Math.floor(el / 0.3) % 2, lift: 0 };
+    }
+    if (moving) return { pose: 'glide', frame: Math.floor(a.anim * 2.5) % 2, lift: 0 };
+    return { pose: 'idle', frame: 0, lift: 0 };
+  }
+  private liftOf(a: Avatar) {
+    return this.onIce(a) && !a.sit && this.trickActive(a) && a.trick!.t === 'jump' ? this.skatePose(a, false).lift : 0;
+  }
+
   private drawAvatar(a: Avatar) {
     const ctx = this.ctx;
+    if (this.onIce(a) && !a.sit) {
+      const moving = a.moving || Math.hypot(a.tx - a.x, a.ty - a.y) > 1.5;
+      const { pose, frame, lift } = this.skatePose(a, moving);
+      ctx.fillStyle = 'rgba(40,70,120,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(Math.round(a.x), Math.round(a.y), Math.max(3, 6 - lift / 4), 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const spr = skateSprite(a.color, a.acc, pose, a.dir, frame);
+      ctx.drawImage(spr, Math.round(a.x - CHAR_W / 2 - SKATE_OFF.x), Math.round(a.y - CHAR_H + 1 - SKATE_OFF.y - lift));
+      return;
+    }
     const moving = a.moving || Math.hypot(a.tx - a.x, a.ty - a.y) > 1.5;
     const frame = moving && !a.sit ? Math.floor(a.anim * 8) % 4 : 0;
     const spr = birdSprite(a.color, a.acc, a.dir, frame, a.sit);
@@ -554,7 +673,7 @@ export class Game {
   private drawAvatarOverlay(a: Avatar, ox: number, oy: number) {
     const ctx = this.ctx, S = this.S;
     const hx = ox + Math.round(a.x) * S;
-    const hy = oy + Math.round(a.y - CHAR_H - (a.sit ? 4 : 0)) * S;
+    const hy = oy + Math.round(a.y - CHAR_H - (a.sit ? 4 : 0) - this.liftOf(a)) * S;
     // name
     ctx.font = '12px Galmuri11, "Malgun Gothic", sans-serif';
     ctx.textAlign = 'center';
@@ -567,6 +686,21 @@ export class Game {
     ctx.fillStyle = this.map.id === 'dj' && a.channel ? CHANNEL_COLORS[a.channel] : isMe ? '#ffe98a' : '#ffffff';
     ctx.fillText(label, hx, hy - 2);
     let top = hy - 18;
+    // trick name pops above the head
+    if (a.trick && this.trickActive(a) && this.onIce(a)) {
+      const p = (this.time - a.trick.start) / TRICK_INFO[a.trick.t].dur;
+      ctx.font = '13px Galmuri11, "Malgun Gothic", sans-serif';
+      ctx.globalAlpha = Math.min(1, (1 - p) * 4);
+      const ty = top - 2 - p * 10;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(16,12,28,0.9)';
+      ctx.strokeText(`✨ ${TRICK_INFO[a.trick.t].label}!`, hx, ty);
+      ctx.fillStyle = '#9ee8ff';
+      ctx.fillText(`✨ ${TRICK_INFO[a.trick.t].label}!`, hx, ty);
+      ctx.globalAlpha = 1;
+      ctx.font = '12px Galmuri11, "Malgun Gothic", sans-serif';
+      top -= 18;
+    }
     // emote
     if (a.emote && a.emote.until > this.time) {
       const spr = emoteSprite(a.emote.e);

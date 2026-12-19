@@ -20,6 +20,7 @@ import {
   type SeatInfo,
   type TableChatMsg,
   type TablesState,
+  TRICKS,
   type TableTopic,
   type Topic,
   TOPIC_COOLDOWN_MS,
@@ -182,6 +183,7 @@ io.on('connection', (socket) => {
   const chatOk = limiter(5, 5000);
   const treeOk = limiter(1, 8000);
   const emoteOk = limiter(4, 3000);
+  const trickOk = limiter(6, 3000);
 
   socket.on('join', (data: { name?: string; color?: string; acc?: string }) => {
     if (me) return;
@@ -259,6 +261,11 @@ io.on('connection', (socket) => {
     const t = clean(text, 120);
     if (!t || !chatOk()) return;
     pushChat({ id: me.id, name: me.name, color: me.color, text: t, ts: Date.now(), map: me.map });
+  });
+
+  socket.on('trick', (t: unknown) => {
+    if (!me || me.map !== 'rink' || !(TRICKS as readonly unknown[]).includes(t) || !trickOk()) return;
+    socket.to(room(me.map)).emit('player:trick', { id: me.id, trick: t });
   });
 
   socket.on('emote', (k: unknown) => {

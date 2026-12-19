@@ -11,7 +11,7 @@ function useDataUrl(make: () => HTMLCanvasElement, deps: unknown[]) {
 }
 function OrnIcon({ t, size = 28 }: { t: OrnamentType; size?: number }) {
   const url = useDataUrl(() => ornamentSprite(t), [t]);
-  return <img src={url} width={size} height={size} className="pixel" alt={ORNAMENT_LABEL[t]} />;
+  return <img src={url} width={size} height={size} style={{ objectFit: 'contain' }} className="pixel" alt={ORNAMENT_LABEL[t]} />;
 }
 
 const STAGE_NAME = ['눈 덮인 트리', '반짝이는 트리', '완성된 트리 ⭐'];
