@@ -17,6 +17,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xmasvillage.cafe.CafeTables;
 import com.xmasvillage.common.BannedWordFilter;
 import com.xmasvillage.common.Texts;
 import com.xmasvillage.guest.NicknameRegistry;
@@ -25,8 +26,10 @@ import com.xmasvillage.zone.RoomState;
 import com.xmasvillage.zone.RoomUser;
 
 /**
- * 클라이언트 → 서버: join_zone, leave_zone, move, chat, emote, dj_channel, time
+ * 클라이언트 → 서버: join_zone, leave_zone, move, chat, emote, dj_channel, time,
+ * table_sit, table_leave, table_chat, table_next_topic, table_vote
  * 서버 → 클라이언트: welcome, online, zone_state, player_moved, player_emote, player_updated, chat, time,
+ * table_sit_result, table_next_topic_result, table_state, table_chat, table_topic,
  * ornament_added(OrnamentController 에서), error
  * 자세한 형식은 docs/api.md
  */
@@ -44,10 +47,12 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 	private final RoomManager rooms;
 	private final NicknameRegistry nicknames;
 	private final BannedWordFilter bannedWordFilter;
+	private final CafeTables tables;
 	private final Map<String, PlayerState> players = new ConcurrentHashMap<>();
 
 	public VillageWebSocketHandler(ObjectMapper objectMapper, SessionRegistry sessions, RoomManager rooms,
-			NicknameRegistry nicknames, BannedWordFilter bannedWordFilter) {
+			NicknameRegistry nicknames, BannedWordFilter bannedWordFilter, CafeTables tables) {
+		this.tables = tables;
 		this.objectMapper = objectMapper;
 		this.sessions = sessions;
 		this.rooms = rooms;
@@ -93,6 +98,23 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 			case "chat" -> chat(session, node.path("text").asText(null));
 			case "emote" -> emote(session, node.path("emote").asText(""));
 			case "dj_channel" -> djChannel(session, node.path("channel"));
+			case "table_sit" -> tableSit(session, node);
+			case "table_leave" -> tables.leave(session.getId(), principal(session).nickname(), System.currentTimeMillis());
+			case "table_chat" -> tableChat(session, node.path("text").asText(null));
+			case "table_next_topic" -> {
+				CafeTables.NextResult r = tables.nextTopic(session.getId(), principal(session).nickname(),
+						System.currentTimeMillis());
+				Map<String, Object> payload = new LinkedHashMap<>();
+				payload.put("type", "table_next_topic_result");
+				payload.put("ok", r.ok());
+				payload.put("error", r.error());
+				sessions.send(session.getId(), payload);
+			}
+			case "table_vote" -> {
+				if (node.path("choice").isInt()) {
+					tables.vote(session.getId(), node.path("choice").asInt(), System.currentTimeMillis());
+				}
+			}
 			case "time" -> sessions.send(session.getId(), Map.of("type", "time", "serverTime", System.currentTimeMillis()));
 			default -> sendError(session, "INVALID_MESSAGE", "알 수 없는 type 입니다: " + type);
 		}
@@ -101,6 +123,7 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 	@Override
 	public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
 		GuestPrincipal guest = principal(session);
+		tables.leave(session.getId(), guest.nickname(), System.currentTimeMillis());
 		RoomState left = rooms.leave(session.getId());
 		broadcastState(left);
 		systemChat(left, guest.nickname() + "님이 나갔어요");
@@ -121,6 +144,7 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		RoomState before = rooms.currentRoom(session.getId());
 		boolean moving = before == null || !before.zone().equals(zone);
 		if (moving) {
+			tables.leave(session.getId(), g.nickname(), System.currentTimeMillis());
 			me.enterZone(zone, coord(node.path("x")), coord(node.path("y")));
 		}
 		RoomManager.JoinResult result = rooms.join(zone,
@@ -134,6 +158,7 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 	}
 
 	private void leaveZone(WebSocketSession session) {
+		tables.leave(session.getId(), principal(session).nickname(), System.currentTimeMillis());
 		RoomState left = rooms.leave(session.getId());
 		broadcastState(left);
 		systemChat(left, principal(session).nickname() + "님이 나갔어요");
@@ -160,20 +185,8 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 			sendError(session, "NOT_IN_ZONE", "구역에 들어간 뒤 채팅할 수 있습니다.");
 			return;
 		}
-		String text = rawText == null ? "" : rawText.strip();
-		if (text.isEmpty()) {
-			return;
-		}
-		if (Texts.length(text) > CHAT_MAX) {
-			sendError(session, "CHAT_TOO_LONG", "채팅은 80자까지 보낼 수 있습니다.");
-			return;
-		}
-		if (bannedWordFilter.containsBannedWord(text)) {
-			sendError(session, "BANNED_WORD", "사용할 수 없는 단어가 포함되어 있습니다.");
-			return;
-		}
-		if (!players.get(session.getId()).chatLimiter.tryAcquire(System.currentTimeMillis())) {
-			sendError(session, "CHAT_TOO_FAST", "잠시 후 다시 보내주세요.");
+		String text = validateChat(session, rawText);
+		if (text == null) {
 			return;
 		}
 		GuestPrincipal g = principal(session);
@@ -209,6 +222,59 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 				Map.of("type", "player_updated", "userId", principal(session).userId(), "channel", channel));
 	}
 
+	private void tableSit(WebSocketSession session, JsonNode node) {
+		RoomState room = rooms.currentRoom(session.getId());
+		int table = node.path("table").asInt(-1);
+		CafeTables.SitResult r;
+		if (room == null || !CafeTables.ZONE.equals(room.zone())) {
+			r = new CafeTables.SitResult(false, table, -1, "카페 안에서만 앉을 수 있어요");
+		} else {
+			GuestPrincipal g = principal(session);
+			Integer seat = node.path("seat").isInt() ? node.path("seat").asInt() : null;
+			r = tables.sit(room.room(), new RoomUser(session.getId(), g.userId(), g.nickname(), g.avatar(), g.acc()),
+					table, seat, System.currentTimeMillis());
+		}
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("type", "table_sit_result");
+		payload.put("ok", r.ok());
+		payload.put("table", r.table());
+		payload.put("seat", r.ok() ? r.seat() : null);
+		payload.put("error", r.error());
+		sessions.send(session.getId(), payload);
+	}
+
+	private void tableChat(WebSocketSession session, String rawText) {
+		String text = validateChat(session, rawText);
+		if (text == null) {
+			return;
+		}
+		GuestPrincipal g = principal(session);
+		if (!tables.chat(session.getId(), g.userId(), g.nickname(), g.avatar(), text, System.currentTimeMillis())) {
+			sendError(session, "NOT_AT_TABLE", "테이블에 앉은 뒤 테이블 채팅을 할 수 있습니다.");
+		}
+	}
+
+	/** 채팅 공통 검사. 통과하면 다듬은 글, 아니면 null (에러는 이미 보냄) */
+	private String validateChat(WebSocketSession session, String rawText) {
+		String text = rawText == null ? "" : rawText.strip();
+		if (text.isEmpty()) {
+			return null;
+		}
+		if (Texts.length(text) > CHAT_MAX) {
+			sendError(session, "CHAT_TOO_LONG", "채팅은 80자까지 보낼 수 있습니다.");
+			return null;
+		}
+		if (bannedWordFilter.containsBannedWord(text)) {
+			sendError(session, "BANNED_WORD", "사용할 수 없는 단어가 포함되어 있습니다.");
+			return null;
+		}
+		if (!players.get(session.getId()).chatLimiter.tryAcquire(System.currentTimeMillis())) {
+			sendError(session, "CHAT_TOO_FAST", "잠시 후 다시 보내주세요.");
+			return null;
+		}
+		return text;
+	}
+
 	/** 방에 남은 사람들에게 zone_state 전송 */
 	private void broadcastState(RoomState state) {
 		if (state == null || state.users().isEmpty()) {
@@ -228,6 +294,9 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		payload.put("capacity", state.capacity());
 		payload.put("count", users.size());
 		payload.put("users", users);
+		if (CafeTables.ZONE.equals(state.zone())) {
+			payload.put("tables", tables.snapshot(state.room()));
+		}
 		sessions.sendTo(state.sessionIds(), payload);
 	}
 

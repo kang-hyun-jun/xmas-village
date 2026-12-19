@@ -3,6 +3,7 @@ package com.xmasvillage.zone;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -90,6 +91,13 @@ public class RoomManager {
 	public synchronized RoomState currentRoom(String sessionId) {
 		Room room = roomOf.get(sessionId);
 		return room == null ? null : snapshot(zoneOf.get(sessionId), room);
+	}
+
+	/** 특정 방에 있는 세션 id 목록 (방이 없으면 빈 목록) */
+	public synchronized List<String> sessionsIn(String zone, int number) {
+		TreeMap<Integer, Room> rooms = zones.get(zone);
+		Room room = rooms == null ? null : rooms.get(number);
+		return room == null ? List.of() : new ArrayList<>(room.members.keySet());
 	}
 
 	private RoomState leaveInternal(String sessionId) {
