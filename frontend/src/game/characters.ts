@@ -2,8 +2,8 @@ import type { Accessory, CharColor, Dir, Emote, OrnamentType } from '../../share
 import { Pix, flipX } from './pix';
 import { SHEET, sheetSprite, type SheetName } from './sheet';
 
-export const CHAR_W = 18;
-export const CHAR_H = 21;
+export const CHAR_W = 24;
+export const CHAR_H = 30;
 
 interface Pal { base: string; shade: string; light: string; belly: string }
 export const PALETTES: Record<CharColor, Pal> = {
@@ -25,29 +25,11 @@ const BEAK = '#f39a2a', BEAK_D = '#c8661c';
 const EYE = '#1b1b2a';
 const FRAME = '#2b2b3d';
 
-function hatFront(p: Pix) {
-  // cone leaning right
-  p.hline(5, 6, 8, RED); p.hline(6, 5, 7, RED); p.hline(7, 4, 6, RED);
-  p.hline(9, 3, 5, RED); p.hline(11, 2, 3, RED);
-  p.set(12, 6, RED_D); p.set(12, 5, RED_D); p.set(12, 4, RED_D); p.set(13, 3, RED_D);
-  p.set(7, 5, RED_L); p.set(8, 4, RED_L);
-  p.ellipse(14.6, 2.6, 1.7, 1.7, WHITE); p.set(15, 3, WHITE_D);
-  p.hline(4, 7, 10, WHITE); p.hline(4, 8, 10, WHITE); p.hline(5, 8, 8, WHITE_D);
-}
-function hatSide(p: Pix) {
-  // cone leaning back (left) for right-facing sprite
-  p.hline(5, 6, 8, RED); p.hline(5, 5, 7, RED); p.hline(4, 4, 7, RED);
-  p.hline(3, 3, 6, RED); p.hline(2, 2, 4, RED);
-  p.set(11, 6, RED_D); p.set(11, 5, RED_D); p.set(10, 4, RED_D);
-  p.ellipse(2.2, 2.4, 1.7, 1.7, WHITE);
-  p.hline(4, 7, 10, WHITE); p.hline(4, 8, 10, WHITE); p.hline(6, 8, 7, WHITE_D);
-}
-
 type Wings = 'normal' | 'out' | 'up' | 'wide';
 type Feet = 'walk' | 'skate' | 'push' | 'tuck' | 'airplane';
 interface BirdOpt { frame: number; sit: boolean; wings?: Wings; feet?: Feet; crouch?: number; flap?: number }
 
-/** Pix drawn through a movable offset, so the bird can sit inside a larger canvas. */
+/** Pix drawn through a movable offset, so the character can sit inside a larger canvas. */
 class Shifted extends Pix {
   constructor(w: number, h: number, public ox: number, public oy: number) { super(w, h); }
   set(x: number, y: number, c: string | null) { super.set(x + this.ox, y + this.oy, c); }
@@ -55,87 +37,161 @@ class Shifted extends Pix {
 }
 
 const BLADE = '#dfe6ef', BLADE_D = '#8a93a3';
+const ANT = '#8a5a34', ANT_D = '#5e3a20', ANT_L = '#b07a4a';
+const BELT = '#2b2230', BUCKLE = '#f5c33b';
+const BOOT = '#f7f4fc', BOOT_D = '#c9c3dc';
+const GLASS = '#f5c33b';
+const BOOK = '#3f8f4a', BOOK_D = '#2a6a32', PAGE = '#f4f1ea';
 
+/**
+ * Reindeer-chick in a Santa outfit (24×30): round head in the player's colour, Santa hat with
+ * antlers and a drooping pompom, red coat with white trim, white boots.
+ * Side view faces right; left is mirrored.
+ */
 function drawBird(p: Shifted, color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side', o: BirdOpt) {
   const pal = PALETTES[color];
   const { frame, sit } = o;
   const wings = o.wings ?? 'normal', feet = o.feet ?? 'walk';
-  const walkL = frame === 1, walkR = frame === 3;
+  const beak = color === 'yellow' || color === 'orange' ? (color === 'yellow' ? '#7a4ab0' : '#ffd23a') : BEAK;
+  const beakD = color === 'yellow' ? '#553388' : color === 'orange' ? '#d89a1a' : BEAK_D;
+  const side = dir === 'side', back = dir === 'up';
+  const walkA = frame === 1, walkB = frame === 3;
   const blade = (x: number, y: number, w: number) => { p.rect(x, y, w, 1, BLADE); p.set(x + w - 1, y, BLADE_D); };
-  // feet (drawn before crouch so they stay on the ice)
-  if (!sit) {
-    if (feet === 'walk') {
-      if (dir === 'side') {
-        p.rect(walkL ? 5 : 7, 19, 2, 1, BEAK);
-        p.rect(walkR ? 11 : 9, 19, 2, 1, BEAK);
-      } else {
-        if (!walkL) p.rect(6, 19, 2, 1, BEAK); else p.rect(6, 18, 2, 1, BEAK_D);
-        if (!walkR) p.rect(10, 19, 2, 1, BEAK); else p.rect(10, 18, 2, 1, BEAK_D);
-      }
-    } else if (feet === 'skate') {
-      if (dir === 'side') { p.rect(7, 19, 2, 1, BEAK_D); blade(6, 20, 4); p.rect(10, 19, 2, 1, BEAK); blade(9, 20, 4); }
-      else { p.rect(6, 19, 2, 1, BEAK); blade(5, 20, 3); p.rect(10, 19, 2, 1, BEAK); blade(10, 20, 3); }
-    } else if (feet === 'tuck') {
-      p.rect(6, 18, 2, 1, BEAK); blade(5, 19, 3); p.rect(10, 18, 2, 1, BEAK); blade(10, 19, 3);
-    } else if (feet === 'push') { // side: back foot kicks out behind
-      p.set(4, 18, BEAK_D); p.rect(2, 18, 2, 1, BEAK_D); blade(1, 19, 4);
-      p.rect(9, 19, 2, 1, BEAK); blade(8, 20, 4);
-    } else if (feet === 'airplane') { // side: standing foot + leg stretched back
-      p.rect(9, 19, 2, 1, BEAK); blade(8, 20, 4);
-      p.rect(1, 14, 3, 1, BEAK_D); p.rect(-1, 14, 2, 1, BEAK); blade(-2, 15, 4);
-    }
+  const boot = (x: number, y: number, w: number, far = false) => {
+    p.rect(x, y, w, 2, far ? BOOT_D : BOOT); p.set(x + w - 1, y + 1, BOOT_D);
+  };
+
+  // ---- feet (stay on the ground while the body crouches) ----
+  if (sit) {
+    if (!back) { boot(7, 27, 4); boot(13, 27, 4); }
+  } else if (feet === 'walk') {
+    if (side) { boot(walkA ? 6 : 8, 27, 5, true); boot(walkB ? 15 : 12, 27, 5); }
+    else { boot(7, walkA ? 26 : 27, 4); boot(13, walkB ? 26 : 27, 4); }
+  } else if (feet === 'skate') {
+    if (side) { boot(7, 27, 5, true); blade(6, 29, 6); boot(12, 27, 5); blade(11, 29, 6); }
+    else { boot(7, 27, 4); blade(6, 29, 5); boot(13, 27, 4); blade(13, 29, 5); }
+  } else if (feet === 'tuck') {
+    boot(8, 25, 4); blade(7, 27, 5); boot(12, 25, 4); blade(12, 27, 5);
+  } else if (feet === 'push') {
+    boot(2, 25, 5, true); blade(1, 27, 6); boot(11, 27, 5); blade(10, 29, 6);
+  } else if (feet === 'airplane') {
+    boot(11, 27, 5); blade(10, 29, 6);
+    p.rect(3, 21, 5, 2, RED_D); boot(-2, 20, 5, true); blade(-3, 22, 6);
   }
   p.oy += o.crouch ?? 0;
-  const wy = 14.5 + (frame % 2 === 1 && wings === 'normal' ? -1 : 0);
+
+  // ---- arms: sleeve + white cuff + mitten in body colour ----
+  const arm = (sx: number, sy: number, hx: number, hy: number, far = false) => {
+    const n = Math.max(Math.abs(hx - sx), Math.abs(hy - sy), 1);
+    for (let i = 0; i <= n; i++) {
+      const x = Math.round(sx + ((hx - sx) * i) / n), y = Math.round(sy + ((hy - sy) * i) / n);
+      p.rect(x, y, 2, 2, far ? RED_D : RED);
+    }
+    p.rect(hx, hy, 2, 1, WHITE);
+    p.ellipse(hx + 1, hy + 2, 1.5, 1.4, far ? pal.shade : pal.base);
+  };
   const f = o.flap ?? 0;
-  // wings behind the body
-  if (dir !== 'side') {
-    if (wings === 'normal') { p.ellipse(3, wy, 1.6, 2.2, pal.shade); p.ellipse(15, wy, 1.6, 2.2, pal.shade); }
-    else if (wings === 'out') { p.ellipse(1, 13, 2.8, 1.5, pal.shade); p.ellipse(17, 13, 2.8, 1.5, pal.shade); }
-    else if (wings === 'up') { p.ellipse(2, 7, 1.5, 2.8, pal.shade); p.ellipse(16, 7, 1.5, 2.8, pal.shade); }
-    else if (wings === 'wide') {
-      p.ellipse(0.5, 11 - f, 3, 1.6, pal.shade); p.ellipse(-1.5, 10 - f * 1.5, 1.6, 1.2, pal.shade);
-      p.ellipse(17.5, 11 - f, 3, 1.6, pal.shade); p.ellipse(19.5, 10 - f * 1.5, 1.6, 1.2, pal.shade);
-    }
-  } else if (wings === 'out') p.ellipse(3, 12, 3, 1.3, pal.shade); // far wing reaching back
-  // body
-  p.ball(9, 13, 6, 5.5, pal.base, pal.shade, pal.light);
-  if (dir === 'down') {
-    p.ellipse(9, 15.6, 3.6, 2.6, pal.belly);
-    for (const ex of [6, 10]) {
-      p.rect(ex, 11, 2, 2, EYE);
-      p.set(ex, 11, '#ffffff');
-    }
-    p.rect(8, 13, 2, 1, BEAK); p.rect(8, 14, 2, 1, BEAK_D);
-    if (acc === 'glasses') {
-      for (const lx of [5, 9]) {
-        p.hline(lx + 1, 10, 2, FRAME); p.hline(lx + 1, 13, 2, FRAME);
-        p.vline(lx, 11, 2, FRAME); p.vline(lx + 3, 11, 2, FRAME);
-      }
-    } else {
-      p.set(4, 13, '#ff9aa8'); p.set(13, 13, '#ff9aa8');
-    }
-  } else if (dir === 'side') {
-    p.ellipse(10.5, 15.6, 3, 2.4, pal.belly);
-    p.rect(11, 11, 2, 2, EYE); p.set(11, 11, '#ffffff');
-    p.rect(15, 12, 2, 1, BEAK); p.rect(15, 13, 1, 1, BEAK_D);
-    if (acc === 'glasses') {
-      p.hline(11, 10, 2, FRAME); p.hline(11, 13, 2, FRAME); p.vline(10, 11, 2, FRAME); p.vline(13, 11, 2, FRAME);
-      p.hline(6, 11, 4, FRAME);
-    } else p.set(13, 14, '#ff9aa8');
-    // near wing
-    if (wings === 'out') { p.ellipse(15, 13.5, 3.2, 1.3, pal.shade); p.set(14, 13, pal.base); }
-    else { p.ellipse(7, wy, 2.6, 2, pal.shade); p.set(6, wy - 1, pal.base); }
+  const swing = walkA ? 1 : walkB ? -1 : 0;
+  const hands: Record<Wings, [number, number, number, number]> = {
+    normal: [3, 23 + swing, 19, 23 - swing],
+    out: [-1, 19, 23, 19],
+    up: [1, 6, 21, 6],
+    wide: [-2, 18 - f, 24, 18 - f],
+  };
+  const [lx, ly, rx, ry] = hands[wings];
+  if (side) {
+    if (wings !== 'normal') arm(9, 21, lx < 4 ? lx : 4, ly, true);
+  } else if (back || wings !== 'normal') {
+    arm(6, 21, lx, ly); arm(16, 21, rx, ry);
+  }
+
+  // ---- coat ----
+  for (let y = 19; y <= 26; y++) {
+    const half = 5 + Math.round((y - 19) * 0.5);
+    for (let x = 12 - half; x < 12 + half; x++) p.set(x, y, x >= 12 + half - 2 ? RED_D : x === 12 - half ? RED_L : RED);
+  }
+  for (let x = 7; x < 17; x++) { p.set(x, 25, WHITE); p.set(x, 26, x % 3 === 0 ? WHITE_D : WHITE); }
+  p.set(6, 25, WHITE); p.set(17, 25, WHITE); p.set(6, 26, WHITE_D); p.set(17, 26, WHITE_D);
+  const belt = acc !== 'scarf';
+  if (!side) {
+    if (belt) { p.hline(7, 23, 10, BELT); if (!back) { p.rect(11, 23, 2, 1, BUCKLE); } }
+    if (!back) { p.set(12, 21, WHITE); if (!belt) p.set(12, 23, WHITE); }
+    else p.vline(12, 20, 4, RED_D);
   } else {
-    p.rect(8, 17, 2, 1, pal.shade);
+    if (belt) { p.hline(8, 23, 9, BELT); p.set(15, 23, BUCKLE); }
+    p.set(15, 21, WHITE);
+  }
+  // near arms over the coat
+  if (side) {
+    if (wings === 'normal') arm(12, 21, 13 + swing, 23);
+    else arm(13, 21, rx > 20 ? rx : 20, ry);
+  } else if (!back && wings === 'normal') {
+    arm(6, 21, lx, ly); arm(16, 21, rx, ry);
+  }
+
+  // ---- head ----
+  const hx = side ? 12.5 : 12;
+  p.ball(hx, 14.5, 7.6, 6.4, pal.base, pal.shade, pal.light);
+  if (dir === 'down') {
+    p.rect(8, 15, 1, 2, EYE); p.rect(15, 15, 1, 2, EYE);
+    p.set(8, 15, '#ffffff');
+    p.rect(11, 17, 2, 1, beak); p.rect(11, 18, 2, 1, beakD);
+    if (acc !== 'glasses') { p.set(6, 18, '#ff9aa8'); p.set(17, 18, '#ff9aa8'); }
+  } else if (side) {
+    p.rect(16, 15, 1, 2, EYE); p.set(16, 15, '#ffffff');
+    p.rect(20, 16, 2, 1, beak); p.rect(20, 17, 1, 1, beakD);
+    if (acc !== 'glasses') p.set(18, 18, '#ff9aa8');
+  }
+
+  // ---- Santa hat with antlers ----
+  const antler = (x: number, y: number, far = false) => {
+    p.ellipse(x, y, 1.8, 1.8, far ? ANT_D : ANT);
+    if (!far) p.set(Math.round(x - 1), Math.round(y - 1), ANT_L);
+  };
+  if (side) {
+    antler(10, 2, true); antler(15, 2);
+    // cone leaning back (left), pompom hanging behind
+    for (let y = 3; y <= 9; y++) {
+      const x0 = 6 - Math.round((9 - y) * 0.35), x1 = 18 - Math.round((9 - y) * 0.6);
+      for (let x = x0; x <= x1; x++) p.set(x, y, x >= x1 - 1 ? RED_D : y === 3 ? RED_L : RED);
+    }
+    p.rect(3, 6, 4, 3, RED); p.rect(2, 8, 3, 3, RED); p.set(2, 10, RED_D);
+    p.ellipse(3, 12, 2.2, 2.2, WHITE); p.set(4, 13, WHITE_D);
+    p.rect(5, 9, 15, 2, WHITE); p.hline(6, 11, 13, WHITE_D);
+  } else {
+    antler(7.5, 2.5); antler(16.5, 2);
+    // cone drooping to the right
+    for (let y = 2; y <= 9; y++) {
+      const x0 = 5 + Math.round((9 - y) * 0.55), x1 = 18 - Math.round((9 - y) * 0.25);
+      for (let x = x0; x <= x1; x++) p.set(x, y, x >= x1 - 1 ? RED_D : x <= x0 + 1 && !back ? RED_L : RED);
+    }
+    p.rect(17, 3, 3, 3, RED); p.rect(19, 5, 2, 4, RED); p.set(20, 8, RED_D);
+    p.ellipse(20.5, 10, 2.2, 2.2, WHITE); p.set(21, 11, WHITE_D);
+    p.rect(3, 9, 18, 2, WHITE); p.hline(4, 11, 16, WHITE_D);
+    if (back) p.rect(5, 11, 14, 1, pal.shade);
+  }
+
+  // ---- accessories ----
+  if (acc === 'glasses' && !back) {
+    const ring = (cx: number, cy: number) => {
+      p.hline(cx - 1, cy - 2, 3, GLASS); p.hline(cx - 1, cy + 2, 3, GLASS);
+      p.vline(cx - 2, cy - 1, 3, GLASS); p.vline(cx + 2, cy - 1, 3, GLASS);
+    };
+    if (side) { ring(16, 15); p.hline(10, 15, 4, GLASS); }
+    else { ring(8, 15); ring(15, 15); p.hline(11, 15, 2, GLASS); }
   }
   if (acc === 'scarf') {
-    const y = 15;
-    for (let x = 3; x <= 14; x++) if (p.get(x, y) && (wings === 'normal' || p.inEllipse(x, y, 9, 13, 6, 5.5))) { p.set(x, y, RED); p.set(x, y + 1, x % 3 === 0 ? WHITE : RED_D); }
-    if (dir !== 'up') { p.rect(dir === 'side' ? 5 : 11, 17, 2, 2, RED); p.set(dir === 'side' ? 5 : 11, 18, WHITE); }
-    else { p.rect(8, 17, 2, 2, RED); }
+    const SC = '#b0203a', SC_D = '#7a1428', SC_L = '#e0506a';
+    for (let x = 5; x < 19; x++) for (let y = 18; y <= 20; y++) p.set(x, y, y === 20 ? SC_D : (x + y) % 4 === 0 ? SC_L : SC);
+    if (!back && !side) { p.rect(13, 21, 3, 4, SC); p.vline(15, 21, 4, SC_D); p.set(13, 25, SC_L); p.set(15, 25, SC_L); }
+    else if (side) { p.rect(6, 21, 3, 4, SC); p.vline(8, 21, 4, SC_D); p.set(6, 25, SC_L); }
+    else { p.rect(8, 21, 3, 3, SC); p.vline(10, 21, 3, SC_D); }
   }
-  if (dir === 'side') hatSide(p); else hatFront(p);
+  if (acc === 'book' && !back && wings === 'normal') {
+    const bx = side ? 14 : 4, by = 21;
+    p.rect(bx, by, 5, 6, BOOK); p.vline(bx, by, 6, BOOK_D); p.hline(bx + 1, by + 1, 3, PAGE); p.set(bx + 2, by + 3, BUCKLE);
+    p.ellipse(bx + (side ? 4 : 1), by + 4, 1.4, 1.3, pal.base); // hand holding it
+  }
 }
 
 function makeBird(color: CharColor, acc: Accessory, dir: 'down' | 'up' | 'side', frame: number, sit: boolean) {
@@ -212,10 +268,10 @@ export const ORNAMENT_LABEL: Record<OrnamentType, string> = {
 
 
 // ---------- ice skating poses (same bird, bigger canvas so wings/legs can reach out) ----------
-export const SKATE_W = 26;
-export const SKATE_H = 25;
+export const SKATE_W = 36;
+export const SKATE_H = 36;
 /** Where the 18×21 village sprite sits inside the skate canvas (feet line up). */
-export const SKATE_OFF = { x: 4, y: 3 };
+export const SKATE_OFF = { x: 6, y: 4 };
 export type SkatePose = 'idle' | 'glide' | 'spin' | 'jump' | 'airplane' | 'stretch' | 'swan';
 export const SKATE_POSES: { pose: SkatePose; label: string; frames: number }[] = [
   { pose: 'idle', label: '서기', frames: 1 },

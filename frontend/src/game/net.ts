@@ -1,115 +1,294 @@
-import { io, type Socket } from 'socket.io-client';
-import type { ChatMsg, Emote, MapId, Ornament, PlayerState, SeatInfo, TableChatMsg, TablesState, TableTopic, Trick, Welcome } from '../../shared/types';
+// Connection to the Spring backend (docs/api.md): REST for entry and the tree, plain WebSocket for the rest.
+// Backend messages are converted here into the client's own types, so the game and UI don't change.
+import type {
+  Accessory, CharColor, ChatMsg, Emote, MapId, Ornament, OrnamentType, PlayerState, SeatInfo,
+  TableChatMsg, TablesState, TableTopic, Trick, Welcome,
+} from '../../shared/types';
+import { API_URL, WS_URL } from '../config';
 
 export interface NetHandlers {
   welcome(w: Welcome): void;
-  mapState(s: { players: PlayerState[]; chat: ChatMsg[]; tables: TablesState }): void;
+  /** room member list (whole list, me excluded); `tables` only in the cafe */
+  mapState(s: { players: PlayerState[]; tables?: TablesState }): void;
   tableState(d: { table: number; seats: SeatInfo[] }): void;
   tableChat(m: TableChatMsg): void;
   tableTopic(t: TableTopic): void;
-  join(p: PlayerState): void;
-  leave(id: string): void;
   move(d: Partial<PlayerState> & { id: string }): void;
   update(d: Partial<PlayerState> & { id: string }): void;
   emote(id: string, e: Emote): void;
-  trick(id: string, t: Trick): void;
   chat(m: ChatMsg): void;
   treeAdded(o: Ornament): void;
   online(n: number): void;
   status(connected: boolean): void;
+  error(message: string): void;
 }
 
 /** Offset (ms) to add to Date.now() to get server time. Shared music clock uses this. */
 export let serverOffset = 0;
 export const serverNow = () => Date.now() + serverOffset;
 
+/** Zones the backend knows; other maps (the ice rink) are local-only for now. */
+const SERVER_ZONES: MapId[] = ['lodge', 'town', 'cafe', 'dj'];
+export const SERVER_ACCESSORIES: Accessory[] = ['none', 'glasses', 'scarf'];
+const SPAWN = { zone: 'lodge' as MapId, x: 128, y: 136 };
+
+// ---- backend shapes ----
+interface ApiOrnament { id: number; kind: OrnamentType; text: string; nickname: string; avatar: CharColor; u: number; v: number; createdAt: string }
+interface ApiSeat { userId: number; nickname: string; avatar: CharColor }
+interface ApiUser { userId: number; nickname: string; avatar: CharColor; acc: Accessory; x: number; y: number; dir: PlayerState['dir']; moving: boolean; sit: boolean; channel: number }
+type Msg = { type: string; [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export class JoinError extends Error {
+  /** true when the server answered (bad nickname etc.); false when it could not be reached */
+  constructor(message: string, public fromServer: boolean) { super(message); }
+}
+
+const toOrnament = (o: ApiOrnament): Ornament => ({
+  id: String(o.id), type: o.kind, message: o.text, name: o.nickname, u: o.u, v: o.v, ts: Date.parse(o.createdAt) || Date.now(),
+});
+const toSeat = (s: ApiSeat | null): SeatInfo => (s ? { id: String(s.userId), name: s.nickname, color: s.avatar } : null);
+const toSeats = (seats: (ApiSeat | null)[]) => seats.map(toSeat);
+
+async function readError(res: Response) {
+  try { const j = await res.json(); return j.message || j.error || `오류 (${res.status})`; } catch { return `오류 (${res.status})`; }
+}
+
+/** Wake the (sleeping) backend early; result ignored. */
+export function pingServer() {
+  fetch(`${API_URL}/api/health`).catch(() => {});
+}
+
 export class Net {
-  socket: Socket;
-  constructor(h: NetHandlers) {
-    this.socket = io({ transports: ['websocket', 'polling'] });
-    const s = this.socket;
-    s.on('connect', () => h.status(true));
-    s.on('disconnect', () => h.status(false));
-    s.on('welcome', (w: Welcome) => {
-      serverOffset = w.serverTime - Date.now();
-      this.syncTime();
-      h.welcome(w);
-    });
-    s.on('mapState', h.mapState);
-    s.on('player:join', h.join);
-    s.on('player:leave', (d: { id: string }) => h.leave(d.id));
-    s.on('player:move', h.move);
-    s.on('player:update', h.update);
-    s.on('player:emote', (d: { id: string; emote: Emote }) => h.emote(d.id, d.emote));
-    s.on('player:trick', (d: { id: string; trick: Trick }) => h.trick(d.id, d.trick));
-    s.on('chat', h.chat);
-    s.on('tree:added', h.treeAdded);
-    s.on('online', h.online);
-    s.on('table:state', h.tableState);
-    s.on('table:chat', h.tableChat);
-    s.on('table:topic', h.tableTopic);
+  private ws: WebSocket | null = null;
+  private token = '';
+  private userId = '';
+  private profile = { nickname: '', avatar: 'yellow' as CharColor, acc: 'none' as Accessory };
+  private zone: MapId = SPAWN.zone;
+  private pos = { x: SPAWN.x, y: SPAWN.y };
+  private inZone = false;
+  private djChannel = 0;
+  private started = false;
+  private closed = false;
+  private retries = 0;
+  private retryTimer = 0;
+  private timeT0 = 0;
+  private pending = new Map<string, (m: Msg) => void>();
+
+  constructor(private h: NetHandlers) {
+    window.addEventListener('beforeunload', this.onUnload);
+    window.addEventListener('pagehide', this.onUnload);
   }
-  /** NTP-ish refinement of the server clock offset. */
+
+  get connected() { return this.ws?.readyState === WebSocket.OPEN; }
+
+  /** POST /api/guests → GET /api/ornaments → WebSocket. Resolves once `welcome` arrives. */
+  async join(nickname: string, avatar: CharColor, acc: Accessory): Promise<void> {
+    let res: Response;
+    try {
+      res = await fetch(`${API_URL}/api/guests`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname, avatar, acc: SERVER_ACCESSORIES.includes(acc) ? acc : 'none' }),
+      });
+    } catch {
+      throw new JoinError('서버에 연결할 수 없어요', false);
+    }
+    if (!res.ok) throw new JoinError(await readError(res), true);
+    const g = await res.json() as { userId: number; token: string; nickname: string; avatar: CharColor; acc: Accessory };
+    this.token = g.token;
+    this.userId = String(g.userId);
+    this.profile = { nickname: g.nickname, avatar: g.avatar, acc: g.acc };
+    const tree = await this.fetchTree();
+    await new Promise<void>((resolve, reject) => this.connect(tree, resolve, reject));
+  }
+
+  private async fetchTree(): Promise<Ornament[]> {
+    try {
+      const r = await fetch(`${API_URL}/api/ornaments`);
+      return r.ok ? ((await r.json()) as ApiOrnament[]).map(toOrnament) : [];
+    } catch { return []; }
+  }
+
+  private connect(tree?: Ornament[], resolve?: () => void, reject?: (e: Error) => void) {
+    const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(this.token)}`);
+    this.ws = ws;
+    let welcomed = false;
+    ws.onmessage = (ev) => {
+      let m: Msg;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'welcome') {
+        welcomed = true;
+        this.retries = 0;
+        serverOffset = m.serverTime - Date.now();
+        this.h.status(true);
+        this.h.online(m.online);
+        this.profile.nickname = m.nickname ?? this.profile.nickname;
+        if (!this.started) {
+          this.started = true;
+          this.h.welcome({
+            selfId: this.userId, serverTime: m.serverTime, online: m.online, chat: [], players: [], tables: {}, tree: tree ?? [],
+            self: { id: this.userId, name: this.profile.nickname, color: this.profile.avatar, acc: this.profile.acc, map: SPAWN.zone, x: SPAWN.x, y: SPAWN.y, dir: 'down', moving: false, sit: false, channel: 0 },
+          });
+          resolve?.();
+        }
+        // (re)enter the current zone; after a reconnect this puts us back where we were
+        this.enterZone(this.zone, this.pos.x, this.pos.y);
+        if (this.zone === 'dj' && this.djChannel) this.send({ type: 'dj_channel', channel: this.djChannel });
+        this.syncTime();
+        return;
+      }
+      this.onMessage(m);
+    };
+    ws.onclose = (ev) => {
+      this.inZone = false;
+      if (this.ws !== ws) return;
+      this.h.status(false);
+      if (!welcomed && !this.started) { reject?.(new JoinError('서버에 연결할 수 없어요', false)); return; }
+      if (this.closed) return;
+      if (ev.code === 4000) { this.h.error('다른 창에서 같은 계정으로 접속해서 연결이 끊겼어요'); return; }
+      this.scheduleReconnect();
+    };
+  }
+
+  private scheduleReconnect() {
+    clearTimeout(this.retryTimer);
+    const delay = Math.min(10_000, 1000 * 2 ** this.retries++);
+    this.retryTimer = window.setTimeout(() => { if (!this.closed) this.connect(); }, delay);
+  }
+
+  private send(m: Msg) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+  }
+
+  private onMessage(m: Msg) {
+    const h = this.h;
+    switch (m.type) {
+      case 'online': h.online(m.count); break;
+      case 'zone_state': {
+        if (m.zone !== this.zone) break;
+        const players: PlayerState[] = (m.users as ApiUser[])
+          .filter((u) => String(u.userId) !== this.userId)
+          .map((u) => ({ id: String(u.userId), name: u.nickname, color: u.avatar, acc: u.acc, map: m.zone, x: u.x, y: u.y, dir: u.dir, moving: u.moving, sit: u.sit, channel: u.channel }));
+        let tables: TablesState | undefined;
+        if (m.tables) {
+          tables = {};
+          for (const [k, seats] of Object.entries(m.tables as Record<string, (ApiSeat | null)[]>)) tables[Number(k)] = toSeats(seats);
+        }
+        h.mapState({ players, tables });
+        break;
+      }
+      case 'player_moved': h.move({ id: String(m.userId), x: m.x, y: m.y, dir: m.dir, moving: m.moving, sit: m.sit }); break;
+      case 'player_emote': h.emote(String(m.userId), m.emote); break;
+      case 'player_updated': h.update({ id: String(m.userId), channel: m.channel }); break;
+      case 'chat':
+        h.chat({ id: m.userId != null ? String(m.userId) : '', name: m.nickname ?? '', color: m.avatar ?? 'snow', text: m.text, ts: Date.parse(m.sentAt) || Date.now(), map: this.zone, system: !!m.system });
+        break;
+      case 'time': {
+        const t1 = Date.now();
+        if (this.timeT0) serverOffset = m.serverTime + (t1 - this.timeT0) / 2 - t1;
+        this.timeT0 = 0;
+        break;
+      }
+      case 'table_state': h.tableState({ table: m.table, seats: toSeats(m.seats) }); break;
+      case 'table_chat':
+        h.tableChat({ table: m.table, id: m.userId != null ? String(m.userId) : '', name: m.nickname ?? '', color: m.avatar ?? 'snow', text: m.text, ts: Date.parse(m.sentAt) || Date.now(), system: !!m.system });
+        break;
+      case 'table_topic': h.tableTopic({ table: m.table, topic: m.topic, votes: m.votes, changedAt: m.changedAt }); break;
+      case 'table_sit_result':
+      case 'table_next_topic_result': {
+        const cb = this.pending.get(m.type);
+        this.pending.delete(m.type);
+        cb?.(m);
+        break;
+      }
+      case 'ornament_added': h.treeAdded(toOrnament(m.ornament)); break;
+      case 'error': h.error(m.message ?? '요청을 처리하지 못했어요'); break;
+    }
+  }
+
+  /** Send a request and wait for its `<type>_result` reply. */
+  private request(m: Msg, resultType: string): Promise<Msg | null> {
+    return new Promise((res) => {
+      if (!this.connected) return res(null);
+      const timer = window.setTimeout(() => { this.pending.delete(resultType); res(null); }, 5000);
+      this.pending.get(resultType)?.(null as unknown as Msg); // drop an older waiter
+      this.pending.set(resultType, (r) => { clearTimeout(timer); res(r); });
+      this.send(m);
+    });
+  }
+
   private syncTime() {
-    const t0 = Date.now();
-    this.socket.emit('time', (st: number) => {
-      const t1 = Date.now();
-      serverOffset = st + (t1 - t0) / 2 - t1;
-    });
+    this.timeT0 = Date.now();
+    this.send({ type: 'time' });
   }
-  join(name: string, color: string, acc: string) {
-    this.socket.emit('join', { name, color, acc });
+
+  private enterZone(map: MapId, x: number, y: number) {
+    if (SERVER_ZONES.includes(map)) {
+      this.send({ type: 'join_zone', zone: map, x: Math.round(x), y: Math.round(y) });
+      this.inZone = true;
+    } else {
+      // not a backend zone (ice rink): leave the room so others don't see a frozen avatar
+      if (this.inZone) this.send({ type: 'leave_zone' });
+      this.inZone = false;
+    }
   }
+
+  // ---- calls used by the game / UI ----
   move(s: Partial<PlayerState>) {
-    this.socket.volatile.emit('move', s);
+    if (s.x !== undefined && s.y !== undefined) this.pos = { x: s.x, y: s.y };
+    if (!this.inZone) return;
+    this.send({ type: 'move', x: Math.round(s.x ?? this.pos.x), y: Math.round(s.y ?? this.pos.y), dir: s.dir, moving: s.moving, sit: s.sit });
   }
   changeMap(map: MapId, x: number, y: number) {
-    this.socket.emit('map', { map, x, y });
+    this.zone = map;
+    if (map !== 'dj') this.djChannel = 0;
+    this.pos = { x, y };
+    this.enterZone(map, x, y);
   }
-  chat(text: string) {
-    this.socket.emit('chat', text);
+  chat(text: string) { this.send({ type: 'chat', text }); }
+  emote(e: Emote) { if (this.inZone) this.send({ type: 'emote', emote: e }); }
+  /** The backend has no trick event yet: tricks are shown only locally. */
+  trick(_t: Trick) {}
+  channel(ch: number) { this.djChannel = ch; this.send({ type: 'dj_channel', channel: ch }); }
+  get inServerZone() { return this.inZone; }
+
+  async addOrnament(type: string, message: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const r = await fetch(`${API_URL}/api/ornaments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
+        body: JSON.stringify({ kind: type, text: message }),
+      });
+      // the new ornament reaches everyone (us included) as `ornament_added`
+      return r.ok ? { ok: true } : { ok: false, error: await readError(r) };
+    } catch {
+      return { ok: false, error: '서버에 연결되어 있지 않아요' };
+    }
   }
-  trick(t: Trick) {
-    this.socket.emit('trick', t);
+  async sitTable(table: number, seat: number): Promise<{ ok: boolean; seat?: number; error?: string }> {
+    const r = await this.request({ type: 'table_sit', table, seat }, 'table_sit_result');
+    if (!r) return { ok: false, error: '응답이 없어요. 다시 시도해 주세요' };
+    return { ok: !!r.ok, seat: r.seat ?? undefined, error: r.error ?? undefined };
   }
-  emote(e: Emote) {
-    this.socket.emit('emote', e);
+  leaveTable() { this.send({ type: 'table_leave' }); }
+  async nextTopic(): Promise<{ ok: boolean; error?: string }> {
+    const r = await this.request({ type: 'table_next_topic' }, 'table_next_topic_result');
+    if (!r) return { ok: false, error: '응답이 없어요' };
+    return { ok: !!r.ok, error: r.error ?? undefined };
   }
-  channel(ch: number) {
-    this.socket.emit('dj:channel', ch);
-  }
-  addOrnament(type: string, message: string): Promise<{ ok: boolean; error?: string }> {
-    return new Promise((res) => {
-      if (!this.socket.connected) return res({ ok: false, error: '서버에 연결되어 있지 않아요' });
-      this.socket.timeout(5000).emit('tree:add', { type, message }, (err: unknown, r: { ok: boolean; error?: string }) =>
-        res(err ? { ok: false, error: '응답이 없어요. 다시 시도해 주세요' } : r),
-      );
-    });
-  }
-  sitTable(table: number, seat: number): Promise<{ ok: boolean; seat?: number; error?: string }> {
-    return new Promise((res) => {
-      this.socket.timeout(5000).emit('table:sit', { table, seat }, (err: unknown, r: { ok: boolean; seat?: number; error?: string }) =>
-        res(err ? { ok: false, error: '응답이 없어요. 다시 시도해 주세요' } : r),
-      );
-    });
-  }
-  leaveTable() {
-    this.socket.emit('table:leave');
-  }
-  nextTopic(): Promise<{ ok: boolean; error?: string }> {
-    return new Promise((res) => {
-      this.socket.timeout(5000).emit('table:nextTopic', (err: unknown, r: { ok: boolean; error?: string }) =>
-        res(err ? { ok: false, error: '응답이 없어요' } : r),
-      );
-    });
-  }
-  vote(choice: 0 | 1) {
-    this.socket.emit('table:vote', choice);
-  }
-  tableChat(text: string) {
-    this.socket.emit('table:chat', text);
-  }
+  vote(choice: 0 | 1) { this.send({ type: 'table_vote', choice }); }
+  tableChat(text: string) { this.send({ type: 'table_chat', text }); }
+
+  private onUnload = () => {
+    this.send({ type: 'leave_zone' });
+  };
   close() {
-    this.socket.close();
+    this.closed = true;
+    clearTimeout(this.retryTimer);
+    this.send({ type: 'leave_zone' });
+    window.removeEventListener('beforeunload', this.onUnload);
+    window.removeEventListener('pagehide', this.onUnload);
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
   }
 }

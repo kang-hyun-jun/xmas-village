@@ -34,7 +34,7 @@ function build() {
     const b = document.createElement('button'); b.textContent = COLOR_LABEL[c]; if (c === color) b.className = 'on';
     b.onclick = () => { color = c; build(); }; bar.appendChild(b);
   }
-  for (const [a, l] of [['none', '없음'], ['scarf', '목도리'], ['glasses', '안경']] as [Accessory, string][]) {
+  for (const [a, l] of [['none', '없음'], ['scarf', '목도리'], ['glasses', '안경'], ['book', '책']] as [Accessory, string][]) {
     const b = document.createElement('button'); b.textContent = l; if (a === acc) b.className = 'on';
     b.onclick = () => { acc = a; build(); }; bar.appendChild(b);
   }

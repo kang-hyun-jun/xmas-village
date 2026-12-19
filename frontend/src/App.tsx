@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TablesState, TableTopic, Trick } from '../shared/types';
 import { Game, TRICK_INFO, type NetLike } from './game/engine';
-import { Net } from './game/net';
+import { JoinError, Net } from './game/net';
 import { audio } from './game/audio';
 import { loadSheet } from './game/sheet';
 import type { MapDef } from './game/maps';
@@ -22,6 +22,7 @@ export default function App() {
 
   const [phase, setPhase] = useState<'join' | 'play'>('join');
   const [connecting, setConnecting] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [offline, setOffline] = useState(false);
   const [map, setMap] = useState<MapDef | null>(null);
@@ -122,22 +123,27 @@ export default function App() {
     // props are cut from the sprite sheet, so it must be loaded before the map is built
     await loadSheet().catch((e) => console.error(e));
     const net = new Net({
-      status: setConnected,
+      status: (on) => {
+        setConnected(on);
+        // the server unseats us when the connection drops; mirror that locally
+        if (!on && tableRef.current !== null) gameRef.current?.stand();
+      },
       welcome: (w) => {
         updateTree(w.tree);
         setOnline(w.online);
-        gameRef.current?.destroy(); // reconnect: start fresh
-        startGame(w.self, w.players, net);
-        gameRef.current?.setTables(w.tables);
-        setTables(w.tables);
+        gameRef.current?.destroy();
+        // keep the locally chosen accessory for our own sprite (the server may not know it)
+        startGame({ ...w.self, acc }, [], net);
+        setTables({});
         setTable(null);
-        setChat(w.chat);
+        setChat([]);
       },
       mapState: (s) => {
         gameRef.current?.setOthers(s.players);
-        gameRef.current?.setTables(s.tables);
-        setTables(s.tables);
-        setChat(s.chat);
+        if (s.tables) {
+          gameRef.current?.setTables(s.tables);
+          setTables(s.tables);
+        }
       },
       tableState: (d) => {
         gameRef.current?.setTableSeats(d.table, d.seats);
@@ -155,31 +161,45 @@ export default function App() {
         if (!m.system) gameRef.current?.say(m.id, m.text);
         setTableMsgs((c) => [...c.slice(-80), m]);
       },
-      join: (p) => gameRef.current?.upsertOther(p),
-      leave: (id) => gameRef.current?.removeOther(id),
       move: (d) => gameRef.current?.moveOther(d),
       update: (d) => gameRef.current?.moveOther(d),
       emote: (id, e) => gameRef.current?.showEmote(id, e),
-      trick: (id, t) => gameRef.current?.showTrick(id, t),
       chat: (m) => {
         if (m.map !== mapRef.current?.id) return;
         if (!m.system) gameRef.current?.say(m.id, m.text);
         setChat((c) => [...c.slice(-80), m]);
       },
-      treeAdded: (o) => updateTree([...treeRef.current, o]),
+      treeAdded: (o) => {
+        if (treeRef.current.some((x) => x.id === o.id)) return;
+        updateTree([...treeRef.current, o]);
+      },
       online: setOnline,
+      error: showToast,
     });
     netRef.current = net;
-    net.socket.on('connect', () => net.join(name, color, acc));
-    // fallback: explore alone if the server is unreachable
-    setTimeout(() => {
-      if (gameRef.current) return;
+    const nickname = name || `손님${Math.floor(100 + Math.random() * 900)}`;
+    // the free backend can take up to a minute to wake up
+    const slow = setTimeout(() => setJoinError('서버를 깨우는 중이에요… 최대 1분 정도 걸려요'), 4000);
+    try {
+      await net.join(nickname, color, acc);
+      setJoinError(null);
+    } catch (err) {
       net.close();
       netRef.current = null;
+      if (err instanceof JoinError && err.fromServer) {
+        // e.g. invalid nickname or banned word: stay on the join screen
+        setJoinError(err.message);
+        setConnecting(false);
+        return;
+      }
+      // unreachable: explore alone
+      setJoinError(null);
       setOffline(true);
-      const self: PlayerState = { id: 'me', name: name || '손님', color, acc, map: 'lodge', x: 128, y: 136, dir: 'down', moving: false, sit: false, channel: 0 };
+      const self: PlayerState = { id: 'me', name: nickname, color, acc, map: 'lodge', x: 128, y: 136, dir: 'down', moving: false, sit: false, channel: 0 };
       startGame(self, [], { move() {}, changeMap() {}, emote() {}, trick() {} });
-    }, 4000);
+    } finally {
+      clearTimeout(slow);
+    }
   };
 
   // music follows the place / DJ channel
@@ -269,7 +289,7 @@ export default function App() {
   return (
     <>
       <canvas ref={canvasRef} className="game" />
-      {phase === 'join' && <JoinScreen onJoin={join} connecting={connecting} />}
+      {phase === 'join' && <JoinScreen onJoin={join} connecting={connecting} error={joinError} />}
       {phase === 'play' && map && (
         <>
           <div className="hud-left">

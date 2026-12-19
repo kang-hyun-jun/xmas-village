@@ -9,7 +9,7 @@ export type Dir = 'down' | 'up' | 'left' | 'right';
 
 export const CHAR_COLORS = ['blue', 'orange', 'yellow', 'pink', 'green', 'purple', 'snow'] as const;
 export type CharColor = (typeof CHAR_COLORS)[number];
-export const ACCESSORIES = ['none', 'glasses', 'scarf'] as const;
+export const ACCESSORIES = ['none', 'glasses', 'scarf', 'book'] as const;
 export type Accessory = (typeof ACCESSORIES)[number];
 
 export interface PlayerState {
