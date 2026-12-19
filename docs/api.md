@@ -1,13 +1,22 @@
-# API 명세 (초안)
+# API 명세
 
 > 이 문서가 프론트/백엔드 사이의 기준이다. 바뀌면 여기부터 고친다.
-> 상태: 아래 전부 구현됨.
+> 상태: 아래 전부 구현됨 (Spring Boot 백엔드). 프론트의 `frontend/server`(Node) 를 대체한다.
 
 - REST 기본 주소: 로컬 `http://localhost:8080`, 배포 `https://<배포 주소>`
 - WebSocket 주소: 로컬 `ws://localhost:8080/ws?token=...`, 배포 `wss://<배포 주소>/ws?token=...`
-- 모든 본문은 JSON (`Content-Type: application/json`)
+- **Socket.IO 가 아니라 순수 WebSocket** 이다. 브라우저 기본 `new WebSocket(url)` 을 쓴다.
+- 모든 본문은 JSON (`Content-Type: application/json`). 시간은 ISO-8601 문자열(`createdAt`, `sentAt`) 또는 epoch ms(`serverTime`).
 
-## 공통 에러 형식
+## 흐름 요약
+
+1. `POST /api/guests` 로 입장 → `token` 받기
+2. `GET /api/ornaments` 로 트리 장식 불러오기
+3. `new WebSocket(".../ws?token=" + token)` → `welcome` 수신
+4. `join_zone` (스폰 맵 `lodge`) → `zone_state` 로 같은 방 사람들 받기
+5. 이동은 `move`, 맵 이동은 다시 `join_zone`, 장식 달기는 `POST /api/ornaments`
+
+## 공통 에러 형식 (REST)
 
 ```json
 { "error": "NICKNAME_INVALID", "message": "닉네임은 1~8자여야 합니다." }
@@ -17,11 +26,12 @@
 |---|---|---|
 | 400 | `INVALID_REQUEST` | 본문이 JSON 이 아님 |
 | 400 | `NICKNAME_INVALID` | 닉네임이 1~8자가 아니거나 `#` 포함 |
-| 400 | `AVATAR_INVALID` | avatar 없음 (30자 이하) |
+| 400 | `AVATAR_INVALID` | avatar / acc 값이 목록에 없음 |
 | 400 | `BANNED_WORD` | 금칙어 포함 |
-| 400 | `INVALID_KIND` | kind 가 star/bell/sock/letter 가 아님 |
-| 400 | `TEXT_INVALID` | 장식 글이 1~40자가 아님 |
+| 400 | `INVALID_KIND` | 장식 kind 가 목록에 없음 |
+| 400 | `TEXT_INVALID` | 장식 메시지가 1~80자가 아님 |
 | 401 | `UNAUTHORIZED` | 토큰 없음 / 잘못된 토큰 |
+| 429 | `TOO_FAST` | 장식을 8초 안에 또 달려고 함 |
 
 글자 수는 앞뒤 공백을 뺀 뒤, 이모지도 1자로 센다.
 
@@ -30,7 +40,7 @@
 ## REST
 
 ### GET /api/health
-서버 상태 확인 (Render 헬스 체크용).
+서버 상태 확인 (Render 헬스 체크용, 시연 전 서버 깨우기용).
 
 응답 `200`
 ```json
@@ -42,10 +52,11 @@
 
 요청
 ```json
-{ "nickname": "산타", "avatar": "reindeer" }
+{ "nickname": "산타", "avatar": "blue", "acc": "scarf" }
 ```
 - `nickname`: 1~8자, 필수. `#` 은 쓸 수 없다. 금칙어 포함 시 400
-- `avatar`: 아바타 식별자 문자열, 필수 (값 목록은 프론트와 합의)
+- `avatar`: 캐릭터 색. `blue` | `orange` | `yellow` | `pink` | `green` | `purple` | `snow` (필수)
+- `acc`: 액세서리. `none` | `glasses` | `scarf` (생략하면 `none`)
 
 응답 `200`
 ```json
@@ -53,7 +64,8 @@
   "userId": 12,
   "token": "8f3c2a1e-....",
   "nickname": "산타#2",
-  "avatar": "reindeer"
+  "avatar": "blue",
+  "acc": "scarf"
 }
 ```
 - 같은 닉네임이 이미 접속 중이면 `#2`, `#3` ... 을 붙여 돌려준다. 화면에는 응답의 `nickname` 을 쓴다.
@@ -61,137 +73,150 @@
 - `token` 은 이후 REST(`Authorization: Bearer <token>`)와 WebSocket(`?token=`)에 사용한다.
 
 ### GET /api/ornaments
-트리 장식 전체 목록 (방과 무관하게 전체 공유). 오래된 순.
+트리 장식 목록 (방과 무관하게 전체 공유). 최신 400개를 오래된 순으로.
 
 응답 `200`
 ```json
 [
   {
     "id": 1,
-    "kind": "star",
+    "kind": "stocking",
     "text": "메리 크리스마스!",
     "nickname": "산타",
-    "avatar": "reindeer",
+    "avatar": "blue",
+    "u": -0.21,
+    "v": 0.64,
     "createdAt": "2026-12-24T21:03:11Z"
   }
 ]
 ```
+- `u`: 트리 위 가로 위치 -0.5..0.5 (그 높이의 트리 폭 기준), `v`: 세로 위치 0(위)..1(아래). 서버가 정한다.
 
 ### POST /api/ornaments
-트리에 장식 달기. 헤더 `Authorization: Bearer <token>` 필수.
+트리에 장식 달기. 헤더 `Authorization: Bearer <token>` 필수. 한 사람당 8초에 1개.
 
 요청
 ```json
 { "kind": "bell", "text": "다들 따뜻한 밤 되세요" }
 ```
-- `kind`: `star` | `bell` | `sock` | `letter`
-- `text`: 1~40자
+- `kind`: `ball` | `gold` | `bell` | `candy` | `gift` | `bow` | `stocking` | `candle` | `wreath`
+- `text`: 1~80자
 
-응답 `201`
-```json
-{
-  "id": 2,
-  "kind": "bell",
-  "text": "다들 따뜻한 밤 되세요",
-  "nickname": "산타#2",
-  "avatar": "reindeer",
-  "createdAt": "2026-12-24T21:05:40Z"
-}
-```
-성공하면 모든 WebSocket 접속자에게 `ornament_added` 이벤트가 전송된다.
+응답 `201`: `GET /api/ornaments` 의 항목 하나와 같은 형식.
+성공하면 모든 WebSocket 접속자(보낸 사람 포함)에게 `ornament_added` 가 전송된다.
 
 ---
 
 ## WebSocket
 
-- 연결: `ws(s)://<주소>/ws?token=<token>` (순수 WebSocket, STOMP 아님)
+- 연결: `ws(s)://<주소>/ws?token=<token>`
 - 토큰이 없거나 잘못되면 핸드셰이크가 401 로 거부된다 (연결 자체가 안 됨).
-- 같은 토큰으로 새로 연결하면 이전 연결은 서버가 닫는다 (close code `4000`). 새로고침 시 재입장 처리용.
+- 같은 토큰으로 새로 연결하면 이전 연결은 서버가 닫는다 (close code `4000`).
 - 연결 직후에는 어느 방에도 없다. `join_zone` 을 보내야 방에 배정된다.
 - 메시지는 모두 JSON 텍스트, `type` 필드로 구분한다.
 
-### 구역과 방
+### 구역(맵)과 방
+
 | zone | 설명 | 방 정원(기본) |
 |---|---|---|
-| `plaza` | 광장 (트리 있음) | 20 |
+| `lodge` | 벽난로 오두막 (스폰) | 20 |
+| `town` | 눈 덮인 마을 | 30 |
 | `cafe` | 카페 | 4 |
-| `lounge` | 라운지 | 6 |
+| `dj` | DJ 라운지 | 6 |
+| `plaza` | 광장 (트리) | 20 |
 
 - 정원이 차도 거부하지 않는다. 같은 구역에서 번호가 가장 작은 빈자리 있는 방에 배정, 모두 차면 새 방(cafe 2, cafe 3 ...)을 만든다.
 - 빈 방은 삭제하되 1번 방은 유지한다.
-- 채팅과 접속자 목록은 같은 방 안에서만 공유된다. 채팅은 저장하지 않는다.
+- 이동·채팅·감정표현·접속자 목록은 **같은 방 안에서만** 공유된다. 채팅은 저장하지 않는다 (들어오기 전 채팅은 볼 수 없음).
 - 한 사용자는 동시에 한 방에만 있다. 다른 구역에 `join_zone` 하면 이전 방에서는 자동으로 나간다.
-- 이미 들어가 있는 구역에 다시 `join_zone` 하면 방은 그대로이고 `zone_state` 만 다시 온다.
+- 이미 들어가 있는 구역에 다시 `join_zone` 하면 방과 위치는 그대로이고 `zone_state` 만 다시 온다.
 - 연결이 끊기면 자동으로 방에서 나간다.
 - 정원은 `application.yml` 의 `app.zones.capacity` 로 바꿀 수 있다.
 
 ### 클라이언트 → 서버
 
-#### join_zone
-```json
-{ "type": "join_zone", "zone": "cafe" }
-```
-
-#### leave_zone
-```json
-{ "type": "leave_zone" }
-```
-나에게는 응답이 없고, 방에 남은 사람들에게 `zone_state` 가 간다.
-
-#### chat
-```json
-{ "type": "chat", "text": "안녕하세요" }
-```
-- `text`: 1~80자
-- 도배 방지: 0.5초에 1개, 5초에 5개까지. 넘으면 `error`(`CHAT_TOO_FAST`) 가 오고 메시지는 전달되지 않는다.
-- 방에 들어가 있지 않으면 `error`.
+| type | 본문 | 설명 |
+|---|---|---|
+| `join_zone` | `{ "type": "join_zone", "zone": "cafe", "x": 120, "y": 200 }` | 구역 입장/이동. `x`,`y` 는 도착 위치 (생략 시 100). 앉기 해제, `dj` 가 아니면 채널 0 |
+| `leave_zone` | `{ "type": "leave_zone" }` | 방에서 나가기. 나에게는 응답 없음 |
+| `move` | `{ "type": "move", "x": 130, "y": 205, "dir": "left", "moving": true, "sit": false }` | 위치 갱신. `x`,`y` 는 0~4000. `dir`: `down`/`up`/`left`/`right`. 방에 없으면 무시 |
+| `chat` | `{ "type": "chat", "text": "안녕하세요" }` | 1~80자. 0.5초에 1개, 5초에 5개까지 |
+| `emote` | `{ "type": "emote", "emote": "heart" }` | `sparkle`/`steam`/`note`/`sleep`/`heart`/`wow`. 3초에 4개까지 (넘으면 조용히 무시) |
+| `dj_channel` | `{ "type": "dj_channel", "channel": 2 }` | 0(없음)~3. `dj` 구역에 있을 때만 |
+| `time` | `{ "type": "time" }` | 서버 시계 맞추기. `time` 으로 응답 |
 
 ### 서버 → 클라이언트
 
+#### welcome
+연결 직후 나에게.
+```json
+{ "type": "welcome", "userId": 12, "nickname": "산타#2", "serverTime": 1766610191000, "online": 7 }
+```
+
+#### online
+누가 연결하거나 끊길 때 전원에게 (전체 접속자 수).
+```json
+{ "type": "online", "count": 8 }
+```
+
 #### zone_state
-내 방에 누가 들어오거나 나갈 때마다 그 방 전원에게 전송 (입장 직후 나에게도 전송).
+내 방에 누가 들어오거나 나갈 때마다 그 방 전원에게 (나 포함). 방 사람 목록 전체가 오므로 이걸로 화면의 캐릭터 목록을 다시 맞춘다.
 ```json
 {
   "type": "zone_state",
   "zone": "cafe",
   "room": 2,
   "capacity": 4,
-  "count": 3,
+  "count": 2,
   "users": [
-    { "userId": 12, "nickname": "산타#2", "avatar": "reindeer" },
-    { "userId": 15, "nickname": "루돌프", "avatar": "snowman" },
-    { "userId": 18, "nickname": "눈사람", "avatar": "elf" }
+    { "userId": 12, "nickname": "산타#2", "avatar": "blue", "acc": "scarf",
+      "x": 120, "y": 200, "dir": "down", "moving": false, "sit": false, "channel": 0 },
+    { "userId": 15, "nickname": "루돌프", "avatar": "pink", "acc": "none",
+      "x": 88, "y": 140, "dir": "left", "moving": false, "sit": true, "channel": 0 }
   ]
 }
 ```
 
-#### chat
-같은 방 전원(보낸 사람 포함)에게 전송.
+#### player_moved
+같은 방의 다른 사람이 `move` 를 보내면 (보낸 사람 제외).
 ```json
-{
-  "type": "chat",
-  "userId": 12,
-  "nickname": "산타#2",
-  "avatar": "reindeer",
-  "text": "안녕하세요",
-  "sentAt": "2026-12-24T21:10:02Z"
-}
+{ "type": "player_moved", "userId": 15, "x": 130, "y": 205, "dir": "left", "moving": true, "sit": false }
+```
+
+#### player_emote
+같은 방의 다른 사람이 감정표현 (보낸 사람 제외).
+```json
+{ "type": "player_emote", "userId": 15, "emote": "heart" }
+```
+
+#### player_updated
+DJ 채널 변경 (같은 방 전원, 나 포함).
+```json
+{ "type": "player_updated", "userId": 15, "channel": 2 }
+```
+
+#### chat
+같은 방 전원(보낸 사람 포함)에게.
+```json
+{ "type": "chat", "userId": 12, "nickname": "산타#2", "avatar": "blue",
+  "text": "안녕하세요", "system": false, "sentAt": "2026-12-24T21:10:02Z" }
+```
+입장/퇴장 안내는 `system: true` 로 온다 (`userId`, `nickname`, `avatar` 없음).
+```json
+{ "type": "chat", "system": true, "text": "루돌프님이 들어왔어요", "sentAt": "2026-12-24T21:10:05Z" }
+```
+
+#### time
+`time` 요청에 대한 응답.
+```json
+{ "type": "time", "serverTime": 1766610191234 }
 ```
 
 #### ornament_added
-누군가 장식을 달면 모든 접속자에게 전송 (방과 무관).
+누군가 장식을 달면 모든 접속자에게 (방과 무관).
 ```json
-{
-  "type": "ornament_added",
-  "ornament": {
-    "id": 2,
-    "kind": "bell",
-    "text": "다들 따뜻한 밤 되세요",
-    "nickname": "산타#2",
-    "avatar": "reindeer",
-    "createdAt": "2026-12-24T21:05:40Z"
-  }
-}
+{ "type": "ornament_added", "ornament": { "id": 2, "kind": "bell", "text": "다들 따뜻한 밤 되세요",
+  "nickname": "산타#2", "avatar": "blue", "u": 0.12, "v": 0.41, "createdAt": "2026-12-24T21:05:40Z" } }
 ```
 
 #### error
@@ -206,3 +231,29 @@
 | `CHAT_TOO_LONG` | 80자 초과 |
 | `CHAT_TOO_FAST` | 도배 방지 |
 | `BANNED_WORD` | 금칙어 |
+
+---
+
+## 프론트(기존 Socket.IO 서버)와의 대응표
+
+`frontend/src/game/net.ts` 를 바꿀 때 참고. 왼쪽이 기존 Node 서버 이벤트.
+
+| 기존 (Socket.IO) | 이 백엔드 |
+|---|---|
+| `emit('join', {name, color, acc})` | `POST /api/guests {nickname, avatar: color, acc}` → WebSocket 연결 → `join_zone {zone: "lodge"}` |
+| `on('welcome')` 의 `selfId`, `serverTime`, `online` | `welcome` (`userId`, `serverTime`, `online`) |
+| `on('welcome')` 의 `tree` | `GET /api/ornaments` |
+| `on('welcome')` 의 `players`, `on('mapState')` | `zone_state.users` (나 포함이므로 `userId` 로 나를 빼고 쓴다) |
+| `on('welcome')` / `mapState` 의 `chat` (최근 기록) | 없음 (채팅은 저장하지 않음) |
+| `on('player:join')`, `on('player:leave')` | `zone_state` (목록 전체가 다시 옴) |
+| `emit('move', s)` / `on('player:move')` | `move` / `player_moved` (`id` → `userId`) |
+| `emit('map', {map, x, y})` | `join_zone {zone, x, y}` (`dj` 라운지는 zone `dj`) |
+| `emit('chat', text)` / `on('chat')` | `chat {text}` / `chat` (`name` → `nickname`, `color` → `avatar`, `ts` → `sentAt`) |
+| `emit('emote', e)` / `on('player:emote')` | `emote {emote}` / `player_emote` |
+| `emit('dj:channel', ch)` / `on('player:update')` | `dj_channel {channel}` / `player_updated` |
+| `emit('tree:add', {type, message}, ack)` | `POST /api/ornaments {kind: type, text: message}` (응답이 ack 역할) |
+| `on('tree:added')` | `ornament_added` (`type` → `kind`, `message` → `text`, `name` → `nickname`) |
+| `emit('time', ack)` | `time` → `time` |
+| `on('online')` | `online` (`count`) |
+| 닉네임 최대 12자 | **최대 8자** (입력창 maxLength 변경 필요) |
+| 플레이어 `id` (문자열 소켓 id) | `userId` (숫자) |
