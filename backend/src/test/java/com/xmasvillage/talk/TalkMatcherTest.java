@@ -60,6 +60,18 @@ class TalkMatcherTest {
 	}
 
 	@Test
+	void leavingAfterBothEnteredEndsMatch() {
+		int house = talk.respond(2, talk.request(1, 2, 0).request().id(), true, 0).house();
+		talk.enteredHouse(1, house);
+		assertThat(talk.leftHouse(1, house)).isNull(); // 상대가 아직 안 들어옴: 계속 이어짐
+		talk.enteredHouse(1, house);
+		talk.enteredHouse(2, house);
+		assertThat(talk.leftHouse(2, house)).isEqualTo(1L);
+		assertThat(talk.houseOf(1)).isNull();
+		assertThat(talk.request(1, 3, 0).ok()).isTrue(); // 새 상대에게 신청 가능
+	}
+
+	@Test
 	void disconnectEndsMatch() {
 		talk.respond(2, talk.request(1, 2, 0).request().id(), true, 0);
 		assertThat(talk.disconnect(1)).isEqualTo(2L);

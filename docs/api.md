@@ -304,7 +304,7 @@ error 예: `"방장만 고를 수 있어요"`, `"두 명 이상 앉으면 고를
 - 닉네임 색: 프론트가 내 태그와 상대 태그(`zone_state.users[].tags`, `players_result`)의 유사도로 칠한다. 서버는 태그만 준다.
 - 집 안의 채팅은 일반 `chat` 을 쓴다 (방이 둘만의 것이라 둘에게만 간다).
 - 한 사람은 답을 기다리는 신청을 하나만 보낼 수 있고, 신청은 30초 뒤 만료된다.
-- 연결은 둘 중 한 명이 다른 사람과 새로 이어지거나 접속이 끊기면 끝나고, 남은 사람에게 `talk_ended` 가 간다. 집에서 나왔다가 다시 들어가는 것은 연결이 살아 있는 동안 언제든 된다.
+- 연결이 끝나는 경우: ① 두 사람 모두 집에 들어갔다가 한 명이 나오면 (두 사람 모두에게 `talk_ended`, `reason: "finished"`) ② 둘 중 한 명이 다른 사람과 새로 이어지거나 접속이 끊기면 (남은 사람에게 `talk_ended`). 끝나면 새 상대에게 다시 신청할 수 있다.
 
 | type | 예시 | 설명 |
 |---|---|---|
@@ -335,7 +335,7 @@ error 예: `"답을 기다리는 신청이 있어요"`, `"상대가 먼저 신�
 ```json
 { "type": "talk_respond_result", "ok": false, "error": "신청이 만료됐거나 취소됐어요" }
 { "type": "talk_matched", "house": 4, "partner": { "userId": 15, "nickname": "루돌프", "avatar": "pink", "acc": "none", "tags": ["영화", "고양이"], "bio": "" } }
-{ "type": "talk_ended", "userId": 15, "nickname": "루돌프" }
+{ "type": "talk_ended", "userId": 15, "nickname": "루돌프", "reason": "finished" }
 ```
 `talk_matched` 는 두 사람 모두에게 (각자 상대 프로필).
 

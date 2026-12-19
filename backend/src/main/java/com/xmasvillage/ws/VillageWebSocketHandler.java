@@ -205,6 +205,25 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		if (moving) {
 			systemChat(result.joined(), g.nickname() + "님이 들어왔어요");
 		}
+		if (TalkMatcher.ZONE.equals(zone)) {
+			talk.enteredHouse(g.userId(), result.joined().room());
+		}
+		afterLeftHouse(g, result.left());
+	}
+
+	/** 둘 다 들어갔던 집에서 한 명이 나오면 대화 끝: 두 사람 모두에게 talk_ended (reason finished) */
+	private void afterLeftHouse(GuestPrincipal g, RoomState left) {
+		if (left == null || !TalkMatcher.ZONE.equals(left.zone())) {
+			return;
+		}
+		Long partner = talk.leftHouse(g.userId(), left.room());
+		if (partner == null) {
+			return;
+		}
+		GuestPrincipal p = onlineUser(partner);
+		sendToUser(partner, Map.of("type", "talk_ended", "userId", g.userId(), "nickname", g.nickname(), "reason", "finished"));
+		sendToUser(g.userId(), Map.of("type", "talk_ended", "userId", partner, "nickname", p == null ? "" : p.nickname(),
+				"reason", "finished"));
 	}
 
 	private void leaveZone(WebSocketSession session) {
@@ -212,6 +231,7 @@ public class VillageWebSocketHandler extends TextWebSocketHandler {
 		RoomState left = rooms.leave(session.getId());
 		broadcastState(left);
 		systemChat(left, principal(session).nickname() + "님이 나갔어요");
+		afterLeftHouse(principal(session), left);
 	}
 
 	private void move(WebSocketSession session, JsonNode node) {
