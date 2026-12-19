@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TAG_GROUPS, TAGS_MAX, type Accessory, type CharColor } from '../../shared/types';
 import { birdSprite, CHARACTERS, loadChars } from '../game/characters';
 import { GuideModal } from './Guide';
+import { IntroVideo } from './IntroVideo';
 import { TagQuizModal, type QuizResult } from './TagQuiz';
 import { pingServer } from '../game/net';
 
@@ -42,8 +43,10 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
     try { return (JSON.parse(localStorage.getItem('aiTags') ?? '[]') as string[]).filter((t) => all.includes(t)).slice(0, TAGS_MAX); } catch { return []; }
   });
   const tagsOk = tags.length > 0;
-  // the guide opens by itself on the first visit
-  const [guide, setGuide] = useState(() => !localStorage.getItem('guideSeen'));
+  // the intro video pops up first; on the first visit the guide opens after it is closed
+  const [video, setVideo] = useState(true);
+  const [guide, setGuide] = useState(false);
+  const closeVideo = () => { setVideo(false); if (!localStorage.getItem('guideSeen')) setGuide(true); };
   const closeGuide = () => { localStorage.setItem('guideSeen', '1'); setGuide(false); };
   const [quiz, setQuiz] = useState(false);
   const applyQuiz = (r: QuizResult) => {
@@ -112,6 +115,7 @@ export function JoinScreen({ onJoin, connecting, error }: { onJoin: (name: strin
         <div className="keys muted">이동 WASD·방향키 · 달리기 Shift · 상호작용 E · 채팅 Enter · 감정표현 1~6</div>
       </form>
       {guide && <GuideModal onClose={closeGuide} />}
+      {video && <IntroVideo onClose={closeVideo} />}
       {quiz && <TagQuizModal onApply={applyQuiz} onClose={() => setQuiz(false)} />}
     </div>
   );
