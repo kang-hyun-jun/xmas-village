@@ -1,4 +1,4 @@
-import type { Dir, Emote, MapId, Ornament, PlayerState } from '../../shared/types';
+import type { Dir, Emote, MapId, Ornament, PlayerState, SeatInfo, TablesState } from '../../shared/types';
 import { EMOTES } from '../../shared/types';
 import { prop, tileSprite, T, type Light, type PropDef } from './art';
 import { birdSprite, emoteSprite, ornamentSprite, CHAR_W, CHAR_H } from './characters';
@@ -18,6 +18,9 @@ export interface GameEvents {
   onInteract(kind: 'tree' | 'dj' | 'rink'): void;
   onHover(info: { sx: number; sy: number; o: Ornament } | null): void;
   onToast(text: string): void;
+  /** player pressed E at a cafe table: ask the server for a seat (preferred index) */
+  onTableSit(table: number, seat: number): void;
+  onTableLeave(): void;
 }
 export interface NetLike {
   move(s: Pick<PlayerState, 'x' | 'y' | 'dir' | 'moving' | 'sit'>): void;
@@ -38,6 +41,9 @@ export class Game {
   map!: MapDef;
   me!: Avatar;
   others = new Map<string, Avatar>();
+  /** cafe table the local player sits at */
+  table: number | null = null;
+  tables: TablesState = {};
   tree: Ornament[] = [];
   inputBlocked = false;
   S = 3;
@@ -55,6 +61,7 @@ export class Game {
   private lastSent = '';
   private fade = { a: 1, dir: -1 as -1 | 0 | 1, pending: null as null | { to: MapId; x: number; y: number; dir: Dir } };
   private hint: Interact | null = null;
+  private hintLabel: string | null = null;
   private mouse = { x: -1, y: -1 };
   private hoverId: string | null = null;
 
@@ -131,6 +138,43 @@ export class Game {
     if (this.map && treeStage(list.length) !== before) this.buildPlaced();
   }
 
+  setTables(t: TablesState) {
+    this.tables = t;
+  }
+  setTableSeats(table: number, seats: SeatInfo[]) {
+    this.tables = { ...this.tables, [table]: seats };
+  }
+  /** Server confirmed a seat: snap onto it. */
+  sitAt(table: number, seatIdx: number) {
+    const it = this.map.interacts.find((i) => i.kind === 'table' && i.table === table);
+    const s = it?.seats?.[seatIdx];
+    if (!s) return;
+    const me = this.me;
+    me.sit = true; me.moving = false;
+    me.x = s.x; me.y = s.y; me.dir = s.dir;
+    this.table = table;
+  }
+  stand() {
+    const me = this.me;
+    if (!me.sit) return;
+    const wasTable = this.table;
+    me.sit = false;
+    this.table = null;
+    this.unstick();
+    if (wasTable) this.ev.onTableLeave();
+  }
+  /** Move the player to the nearest free spot (after standing up from a seat). */
+  private unstick() {
+    const me = this.me;
+    if (!this.blocked(me.x, me.y)) return;
+    for (let r = 4; r <= 48; r += 4)
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2 + Math.PI / 2;
+        const x = me.x + Math.cos(a) * r, y = me.y + Math.sin(a) * r;
+        if (!this.blocked(x, y)) { me.x = x; me.y = y; return; }
+      }
+  }
+
   // ---------- map ----------
   private loadMap(id: MapId) {
     this.map = MAPS[id];
@@ -193,12 +237,24 @@ export class Game {
     const me = this.me;
     switch (h.kind) {
       case 'sit':
-        if (h.seat) {
-          me.sit = !me.sit;
-          if (me.sit) { me.x = h.seat.x; me.y = h.seat.y; me.dir = h.seat.dir; }
-          else me.y += 10;
-        }
+        if (me.sit) this.stand();
+        else if (h.seat) { me.sit = true; me.x = h.seat.x; me.y = h.seat.y; me.dir = h.seat.dir; }
         break;
+      case 'table': {
+        if (this.table === h.table) { this.stand(); break; }
+        if (me.sit) this.stand();
+        // prefer the free seat closest to where the player is standing
+        const occ = this.tables[h.table!] ?? [];
+        let best = -1, bd = Infinity;
+        h.seats!.forEach((s, i) => {
+          if (occ[i]) return;
+          const d = Math.hypot(s.x - me.x, s.y - me.y);
+          if (d < bd) { bd = d; best = i; }
+        });
+        if (best < 0) this.ev.onToast('자리가 꽉 찼어요 (4/4)');
+        else this.ev.onTableSit(h.table!, best);
+        break;
+      }
       case 'fire':
         this.doEmote('heart');
         this.ev.onToast('🔥 따뜻한 불 앞에서 몸을 녹였어요');
@@ -251,6 +307,7 @@ export class Game {
         const p = this.fade.pending!;
         this.fade.a = 1;
         me.x = p.x; me.y = p.y; me.dir = p.dir; me.sit = false;
+        if (this.table) { this.table = null; this.ev.onTableLeave(); }
         this.others.clear();
         this.loadMap(p.to);
         this.net.changeMap(p.to, p.x, p.y);
@@ -271,7 +328,7 @@ export class Game {
       if (k.has('arrowup') || k.has('w')) vy -= 1;
       if (k.has('arrowdown') || k.has('s')) vy += 1;
     }
-    if ((vx || vy) && me.sit) { me.sit = false; me.y += vy < 0 ? 0 : 10; }
+    if ((vx || vy) && me.sit) this.stand();
     if (vx || vy) {
       const len = Math.hypot(vx, vy);
       const sp = (SPEED * (this.keys.has('shift') ? 1.5 : 1) * dt) / len;
@@ -301,9 +358,18 @@ export class Game {
       const d = Math.hypot(me.x - it.x, me.y - it.y);
       if (d < it.r && d < bd) { best = it; bd = d; }
     }
-    if (best !== this.hint) {
-      this.hint = best;
-      this.ev.onHint(best ? (best.kind === 'sit' && me.sit ? '일어나기' : best.label) : null);
+    this.hint = best;
+    let label: string | null = null;
+    if (best) {
+      if (best.kind === 'sit') label = me.sit ? '일어나기' : best.label;
+      else if (best.kind === 'table') {
+        const n = (this.tables[best.table!] ?? []).filter(Boolean).length;
+        label = this.table === best.table ? '일어나기' : `${best.label} (${n}/4)`;
+      } else label = best.label;
+    }
+    if (label !== this.hintLabel) {
+      this.hintLabel = label;
+      this.ev.onHint(label);
     }
 
     // network
@@ -350,7 +416,7 @@ export class Game {
     const cw = this.canvas.width, ch = this.canvas.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = this.map.outdoor ? '#0b1022' : '#0e0f1a';
+    ctx.fillStyle = this.map.outdoor ? '#2a2448' : '#1a1210';
     ctx.fillRect(0, 0, cw, ch);
     const ox = Math.round(-this.cam.x * S), oy = Math.round(-this.cam.y * S);
     ctx.setTransform(S, 0, 0, S, ox, oy);
@@ -450,7 +516,7 @@ export class Game {
     }
   }
   private updateHover(ox: number, oy: number) {
-    if (this.mouse.x < 0 || this.map.id !== 'plaza') {
+    if (this.mouse.x < 0 || !this.placed.some((p) => p.inst.id === 'bigTree')) {
       if (this.hoverId) { this.hoverId = null; this.ev.onHover(null); }
       return;
     }
@@ -475,7 +541,7 @@ export class Game {
     const ctx = this.ctx;
     const moving = a.moving || Math.hypot(a.tx - a.x, a.ty - a.y) > 1.5;
     const frame = moving && !a.sit ? Math.floor(a.anim * 8) % 4 : 0;
-    const spr = birdSprite(a.color, a.acc, a.sit && a.dir === 'up' ? 'down' : a.dir, frame, a.sit);
+    const spr = birdSprite(a.color, a.acc, a.dir, frame, a.sit);
     const bob = frame === 1 || frame === 3 ? -1 : 0;
     // shadow
     ctx.fillStyle = 'rgba(20,16,40,0.28)';
@@ -591,7 +657,7 @@ export class Game {
       const x = ox + l.x * S, y = oy + l.y * S;
       if (x < -r || y < -r || x > cw + r || y > ch + r) continue;
       const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, hexA(l.color, 0.22));
+      g.addColorStop(0, hexA(l.color, 0.28));
       g.addColorStop(1, hexA(l.color, 0));
       ctx.fillStyle = g;
       ctx.fillRect(x - r, y - r, r * 2, r * 2);

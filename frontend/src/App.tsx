@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState } from '../shared/types';
+import type { Accessory, CharColor, ChatMsg, Emote, Ornament, OrnamentType, PlayerState, TableChatMsg, TablesState, TableTopic } from '../shared/types';
 import { Game, type NetLike } from './game/engine';
 import { Net } from './game/net';
 import { audio } from './game/audio';
@@ -7,6 +7,7 @@ import type { MapDef } from './game/maps';
 import { JoinScreen } from './ui/JoinScreen';
 import { ChatBox } from './ui/ChatBox';
 import { DjPanel, OrnamentTip, RinkModal, TreePanel } from './ui/Panels';
+import { TableChat } from './ui/TableChat';
 
 type Panel = 'tree' | 'rink' | null;
 
@@ -16,6 +17,7 @@ export default function App() {
   const netRef = useRef<Net | null>(null);
   const mapRef = useRef<MapDef | null>(null);
   const treeRef = useRef<Ornament[]>([]);
+  const tableRef = useRef<number | null>(null);
 
   const [phase, setPhase] = useState<'join' | 'play'>('join');
   const [connecting, setConnecting] = useState(false);
@@ -35,6 +37,16 @@ export default function App() {
   const [volume, setVolume] = useState(0.5);
   const [help, setHelp] = useState(false);
   const [chatFocus, setChatFocus] = useState(false);
+  const [table, setTableState] = useState<number | null>(null);
+  const [tables, setTables] = useState<TablesState>({});
+  const [tableMsgs, setTableMsgs] = useState<TableChatMsg[]>([]);
+  const [topic, setTopic] = useState<TableTopic | null>(null);
+  const [myVote, setMyVote] = useState<0 | 1 | null>(null);
+  const setTable = (t: number | null) => {
+    tableRef.current = t;
+    setTableState(t);
+    if (t === null) { setTableMsgs([]); setTopic(null); setMyVote(null); }
+  };
 
   const toastTimer = useRef(0);
   const showToast = useCallback((t: string) => {
@@ -66,6 +78,27 @@ export default function App() {
       },
       onHover: setHover,
       onToast: showToast,
+      onTableSit: async (t, seat) => {
+        const g = gameRef.current!;
+        const n = netRef.current;
+        if (!n) {
+          // offline: sit locally
+          g.sitAt(t, seat);
+          setTables((prev) => ({ ...prev, [t]: [0, 1, 2, 3].map((i) => (i === seat ? { id: g.me.id, name: g.me.name, color: g.me.color } : null)) }));
+          setTable(t);
+          return;
+        }
+        const r = await n.sitTable(t, seat);
+        if (!r.ok || r.seat === undefined) return showToast(r.error ?? '앉지 못했어요');
+        setTableMsgs([]);
+        g.sitAt(t, r.seat);
+        setTable(t);
+      },
+      onTableLeave: () => {
+        netRef.current?.leaveTable();
+        setTable(null);
+        setChatFocus(false);
+      },
     }, net);
     try {
       game.setTree(treeRef.current);
@@ -92,11 +125,32 @@ export default function App() {
         setOnline(w.online);
         gameRef.current?.destroy(); // reconnect: start fresh
         startGame(w.self, w.players, net);
+        gameRef.current?.setTables(w.tables);
+        setTables(w.tables);
+        setTable(null);
         setChat(w.chat);
       },
       mapState: (s) => {
         gameRef.current?.setOthers(s.players);
+        gameRef.current?.setTables(s.tables);
+        setTables(s.tables);
         setChat(s.chat);
+      },
+      tableState: (d) => {
+        gameRef.current?.setTableSeats(d.table, d.seats);
+        setTables((prev) => ({ ...prev, [d.table]: d.seats }));
+      },
+      tableTopic: (tp) => {
+        if (tp.table !== tableRef.current) return;
+        setTopic((prev) => {
+          if (prev?.topic?.id !== tp.topic?.id) setMyVote(null);
+          return tp;
+        });
+      },
+      tableChat: (m) => {
+        if (m.table !== tableRef.current) return;
+        if (!m.system) gameRef.current?.say(m.id, m.text);
+        setTableMsgs((c) => [...c.slice(-80), m]);
       },
       join: (p) => gameRef.current?.upsertOther(p),
       leave: (id) => gameRef.current?.removeOther(id),
@@ -168,6 +222,27 @@ export default function App() {
       setChat((c) => [...c, { id: g.me.id, name: g.me.name, color: g.me.color, text, ts: Date.now(), map: g.me.map }]);
     }
   };
+  const sendTableChat = (text: string) => {
+    const g = gameRef.current;
+    if (!g || tableRef.current === null) return;
+    if (netRef.current) netRef.current.tableChat(text);
+    else {
+      g.say(g.me.id, text);
+      setTableMsgs((c) => [...c, { table: tableRef.current!, id: g.me.id, name: g.me.name, color: g.me.color, text, ts: Date.now() }]);
+    }
+  };
+  const nextTopic = async () => {
+    const r = await netRef.current?.nextTopic();
+    if (r && !r.ok) showToast(r.error ?? '주제를 바꾸지 못했어요');
+  };
+  const vote = (c: 0 | 1) => {
+    setMyVote(c);
+    netRef.current?.vote(c);
+  };
+  const leaveTable = () => {
+    // stand() fires onTableLeave, which tells the server and closes this panel
+    gameRef.current?.stand();
+  };
   const emote = (e: Emote) => gameRef.current?.doEmote(e);
   const pickChannel = (c: number) => {
     setChannel(c);
@@ -214,14 +289,29 @@ export default function App() {
                 <li><kbd>Enter</kbd> 채팅 · <kbd>Esc</kbd> 닫기</li>
                 <li><kbd>1</kbd>~<kbd>6</kbd> 감정표현</li>
               </ul>
-              <div className="muted small">오두막 문으로 나가면 카페 · DJ 라운지 · 광장 · 아이스링크로 갈 수 있어요.</div>
+              <div className="muted small">오두막 문으로 나가면 마을 광장의 소원 트리, 카페, 음악 감상 공간, 아이스링크로 갈 수 있어요. 카페 테이블에서 E를 누르면 앉아서 테이블 사람들끼리 대화해요.</div>
             </div>
           )}
           {hint && !panel && (
             <div className="hint"><kbd>E</kbd> {hint}</div>
           )}
           {toast && <div className="toast">{toast}</div>}
-          <ChatBox messages={chat} place={map.name} onSend={sendChat} onFocusChange={setChatFocus} onEmote={emote} />
+          <ChatBox messages={chat} place={map.name} onSend={sendChat} onFocusChange={setChatFocus} onEmote={emote} enterToFocus={table === null} />
+          {table !== null && gameRef.current && (
+            <TableChat
+              table={table}
+              seats={tables[table] ?? [null, null, null, null]}
+              myId={gameRef.current.me.id}
+              messages={tableMsgs}
+              topic={topic}
+              myVote={myVote}
+              onNextTopic={nextTopic}
+              onVote={vote}
+              onSend={sendTableChat}
+              onLeave={leaveTable}
+              onFocusChange={setChatFocus}
+            />
+          )}
           {map.id === 'dj' && <DjPanel channel={channel} counts={djCounts} onChannel={pickChannel} />}
           {hover && !panel && <OrnamentTip info={hover} />}
           {panel === 'tree' && <TreePanel tree={tree} onClose={() => setPanel(null)} onSubmit={addOrnament} />}

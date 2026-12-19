@@ -11,9 +11,11 @@ interface Props {
   onSend(text: string): void;
   onFocusChange(f: boolean): void;
   onEmote(e: Emote): void;
+  /** whether Enter focuses this chat (off while a table chat is open) */
+  enterToFocus?: boolean;
 }
 
-export function ChatBox({ messages, place, onSend, onFocusChange, onEmote }: Props) {
+export function ChatBox({ messages, place, onSend, onFocusChange, onEmote, enterToFocus = true }: Props) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(true);
   const input = useRef<HTMLInputElement>(null);
@@ -24,6 +26,7 @@ export function ChatBox({ messages, place, onSend, onFocusChange, onEmote }: Pro
   }, [messages, open]);
 
   useEffect(() => {
+    if (!enterToFocus) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
         e.preventDefault();
@@ -33,7 +36,7 @@ export function ChatBox({ messages, place, onSend, onFocusChange, onEmote }: Pro
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [enterToFocus]);
 
   const send = (e: React.FormEvent) => {
     e.preventDefault();

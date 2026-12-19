@@ -1,5 +1,5 @@
-export type MapId = 'lodge' | 'town' | 'cafe' | 'dj' | 'plaza';
-export const MAP_IDS: MapId[] = ['lodge', 'town', 'cafe', 'dj', 'plaza'];
+export type MapId = 'lodge' | 'town' | 'cafe' | 'dj';
+export const MAP_IDS: MapId[] = ['lodge', 'town', 'cafe', 'dj'];
 
 export type Dir = 'down' | 'up' | 'left' | 'right';
 
@@ -48,6 +48,41 @@ export interface Ornament {
 export const EMOTES = ['sparkle', 'steam', 'note', 'sleep', 'heart', 'wow'] as const;
 export type Emote = (typeof EMOTES)[number];
 
+/** Cafe tables: 4 seats each (top, right, bottom, left). */
+export const TABLE_IDS = [1, 2, 3, 4, 5];
+export const TABLE_SEATS = 4;
+export type SeatInfo = { id: string; name: string; color: CharColor } | null;
+export type TablesState = Record<number, SeatInfo[]>;
+
+export interface TableChatMsg {
+  table: number;
+  id: string;
+  name: string;
+  color: CharColor;
+  text: string;
+  ts: number;
+  system?: boolean;
+}
+
+export type TopicCat = 'ice' | 'year' | 'xmas' | 'goal' | 'balance';
+export interface Topic {
+  id: string;
+  cat: TopicCat;
+  depth: 1 | 2 | 3;
+  text: string;
+  /** balance game: two choices to vote on */
+  options?: [string, string];
+}
+/** Topic currently shown at a table (null topic = fewer than 2 people). */
+export interface TableTopic {
+  table: number;
+  topic: Topic | null;
+  votes: [number, number];
+  changedAt: number;
+}
+export const TOPIC_COOLDOWN_MS = 20_000;
+export const TOPIC_IDLE_MS = 90_000;
+
 export interface Welcome {
   selfId: string;
   serverTime: number;
@@ -56,4 +91,5 @@ export interface Welcome {
   chat: ChatMsg[];
   tree: Ornament[];
   online: number;
+  tables: TablesState;
 }

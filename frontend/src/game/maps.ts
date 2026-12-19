@@ -3,10 +3,14 @@ import { T } from './art';
 
 export interface PropInst { kind: string; x: number; y: number; id?: string }
 export interface Portal { x: number; y: number; w: number; h: number; to: MapId; tx: number; ty: number; dir: Dir }
-export type InteractKind = 'sit' | 'tree' | 'dj' | 'coffee' | 'fire' | 'rink' | 'sign';
+export type InteractKind = 'sit' | 'table' | 'tree' | 'dj' | 'coffee' | 'fire' | 'rink' | 'sign';
+export interface Seat { x: number; y: number; dir: Dir }
 export interface Interact {
   x: number; y: number; r: number; kind: InteractKind; label: string;
-  seat?: { x: number; y: number; dir: Dir };
+  seat?: Seat;
+  /** kind 'table': table id and its 4 seats (top, right, bottom, left) */
+  table?: number;
+  seats?: Seat[];
   text?: string;
 }
 export interface MapLabel { x: number; y: number; text: string }
@@ -47,15 +51,21 @@ function paint(m: MapDef, x: number, y: number, w: number, h: number, tile: stri
       if (solid !== undefined) m.solid[j][i] = solid;
     }
 }
-/** Standard indoor room: wall top row, 2 rows of wall face, side & bottom walls, door gap at bottom. */
-function room(m: MapDef, wallFace: string, wallTop: string, floor: string, doorCol: number) {
+/** Indoor room: wall top row, `face` rows of wall face, side & bottom walls, door gap at bottom. */
+function room(m: MapDef, wallFace: string, wallTop: string, floor: string, doorCol: number, face = 2) {
   paint(m, 0, 0, m.w, m.h, floor, false);
   paint(m, 0, 0, m.w, 1, wallTop, true);
-  paint(m, 0, 1, m.w, 2, wallFace, true);
+  paint(m, 0, 1, m.w, face, wallFace, true);
   paint(m, 0, 0, 1, m.h, wallTop, true);
   paint(m, m.w - 1, 0, 1, m.h, wallTop, true);
   paint(m, 0, m.h - 1, m.w, 1, wallTop, true);
   paint(m, doorCol, m.h - 1, 2, 1, 'doormat', false);
+}
+/** Paint an ellipse of tiles centred on (cx, cy) in tile units. */
+function disc(m: MapDef, cx: number, cy: number, r: number, yScale: number, tile: string) {
+  for (let y = 0; y < m.h; y++)
+    for (let x = 0; x < m.w; x++)
+      if (Math.hypot(x + 0.5 - cx, (y + 0.5 - cy) * yScale) < r) m.tiles[y][x] = tile;
 }
 const P = (m: MapDef, kind: string, x: number, y: number, id?: string) => m.props.push({ kind, x, y, id });
 const seat = (x: number, y: number, dir: Dir = 'down'): Interact => ({ x, y: y + 4, r: 14, kind: 'sit', label: '앉기', seat: { x, y, dir } });
@@ -64,7 +74,7 @@ const seat = (x: number, y: number, dir: Dir = 'down'): Interact => ({ x, y: y +
 function lodge(): MapDef {
   const m = blank('lodge', '벽난로 오두막', 16, 12, 'wood');
   room(m, 'brick', 'walltop', 'wood', 7);
-  m.music = 'lodge'; m.darkness = 0.32; m.tint = '#1a0e08';
+  m.music = 'lodge'; m.darkness = 0.12; m.tint = '#3a2010';
   m.spawn = { x: 128, y: 136 };
   for (let x = 16; x < 240; x += 32) P(m, 'garland', x, 36);
   P(m, 'window', 30, 10); P(m, 'window', 190, 10);
@@ -78,108 +88,147 @@ function lodge(): MapDef {
   P(m, 'lampStand', 20, 112);
   P(m, 'plant', 222, 140);
   P(m, 'plant', 22, 146);
-  m.portals.push({ x: 112, y: 182, w: 32, h: 10, to: 'town', tx: 128, ty: 144, dir: 'down' });
+  m.portals.push({ x: 112, y: 182, w: 32, h: 10, to: 'town', tx: 384, ty: 144, dir: 'down' });
   m.interacts.push({ x: 128, y: 70, r: 26, kind: 'fire', label: '불 쬐기' });
   m.interacts.push(seat(52, 118), seat(70, 118), seat(181, 120));
   m.labels.push({ x: 128, y: 8, text: '🔥 벽난로 오두막' });
   return m;
 }
 
-// ---------------- Town (outdoor hub) ----------------
+// ---------------- Town (outdoor hub with the giant tree plaza) ----------------
+const TOWN_TREE = { x: 384, y: 330 }; // plaza centre (px)
 function town(): MapDef {
-  const m = blank('town', '눈 덮인 마을', 44, 32, 'snow');
-  m.outdoor = true; m.darkness = 0.76; m.music = 'outdoor';
+  const m = blank('town', '눈 덮인 마을', 48, 38, 'snow');
+  m.outdoor = true; m.darkness = 0.38; m.tint = '#4a3a7a'; m.music = 'outdoor';
+  // plaza: wide cobbled circle with a brick platform for the tree
+  disc(m, 24, 20.6, 11, 1.25, 'plaza');
+  disc(m, 24, 21, 5.4, 1.3, 'brickfloor');
   // paths
-  paint(m, 2, 13, 42, 2, 'path');
-  paint(m, 7, 7, 2, 7, 'path');
-  paint(m, 19, 7, 2, 7, 'path');
-  paint(m, 32, 7, 2, 7, 'path');
-  paint(m, 20, 15, 2, 17, 'path');
-  paint(m, 16, 19, 10, 6, 'plaza');
-  // buildings
-  P(m, 'cabin', 64, 16);
-  P(m, 'cafeHouse', 240, 12);
-  P(m, 'djHall', 456, 12);
-  P(m, 'rinkGate', 638, 176);
-  P(m, 'plazaArch', 296, 452);
-  m.portals.push({ x: 116, y: 116, w: 24, h: 10, to: 'lodge', tx: 128, ty: 164, dir: 'up' });
-  m.portals.push({ x: 306, y: 116, w: 28, h: 10, to: 'cafe', tx: 160, ty: 196, dir: 'up' });
-  m.portals.push({ x: 512, y: 116, w: 32, h: 10, to: 'dj', tx: 160, ty: 196, dir: 'up' });
-  m.portals.push({ x: 316, y: 502, w: 40, h: 10, to: 'plaza', tx: 288, ty: 30, dir: 'down' });
-  m.interacts.push({ x: 668, y: 244, r: 46, kind: 'rink', label: '아이스링크 둘러보기' });
-  m.labels.push({ x: 128, y: 6, text: '🔥 벽난로 오두막' });
-  m.labels.push({ x: 320, y: 40, text: '☕ 카페' });
-  m.labels.push({ x: 528, y: 6, text: '🎧 DJ 라운지' });
-  m.labels.push({ x: 670, y: 168, text: '⛸ 아이스링크 · 준비 중' });
-  m.labels.push({ x: 336, y: 444, text: '🎄 광장 ↓' });
-  // central mini plaza with fountain + tree
-  P(m, 'fountainIce', 312, 318);
-  P(m, 'xmasTree', 264, 300);
-  P(m, 'xmasTree', 374, 300);
-  P(m, 'bench', 270, 372); P(m, 'bench', 370, 372);
-  // lamps along the main road
-  for (const x of [40, 170, 270, 390, 460, 600]) P(m, 'lamp', x, 160);
-  for (const x of [100, 230, 410, 540]) P(m, 'lamp', x, 246);
-  P(m, 'lamp', 300, 440); P(m, 'lamp', 364, 440);
-  P(m, 'mailbox', 410, 124);
-  P(m, 'snowman', 150, 290);
-  P(m, 'snowman', 560, 330);
-  P(m, 'gifts', 180, 318);
-  P(m, 'bench', 480, 290);
-  // trees: border + clusters (avoid paths)
+  paint(m, 2, 8, 44, 2, 'path');
+  paint(m, 6, 7, 2, 1, 'path');
+  paint(m, 23, 7, 2, 1, 'path');
+  paint(m, 39, 7, 2, 1, 'path');
+  paint(m, 23, 10, 2, 3, 'path');
+  paint(m, 23, 29, 2, 6, 'path');
+  // buildings along the top: music lounge · lodge · cafe
+  P(m, 'djHall', 40, 12);
+  P(m, 'cabin', 320, 16);
+  P(m, 'cafeHouse', 568, 12);
+  m.portals.push({ x: 96, y: 116, w: 32, h: 10, to: 'dj', tx: 160, ty: 196, dir: 'up' });
+  m.portals.push({ x: 372, y: 116, w: 24, h: 10, to: 'lodge', tx: 128, ty: 164, dir: 'up' });
+  m.portals.push({ x: 634, y: 116, w: 28, h: 10, to: 'cafe', tx: 192, ty: 272, dir: 'up' });
+  m.labels.push({ x: 112, y: 4, text: '🎧 음악 감상 공간' });
+  m.labels.push({ x: 384, y: 4, text: '🔥 벽난로 오두막' });
+  m.labels.push({ x: 648, y: 38, text: '☕ 카페' });
+  // giant tree + gifts
+  P(m, 'bigTree', TOWN_TREE.x - 56, 212, 'bigTree');
+  P(m, 'gifts', 328, 346); P(m, 'gifts', 414, 348); P(m, 'gifts', 368, 370);
+  m.interacts.push({ x: TOWN_TREE.x, y: 394, r: 46, kind: 'tree', label: '트리 꾸미기 · 메시지 남기기' });
+  m.labels.push({ x: TOWN_TREE.x, y: 190, text: '🎄 모두의 소원 트리' });
+  // lamp ring around the plaza
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    P(m, 'lamp', TOWN_TREE.x + Math.cos(a) * 150 - 7, TOWN_TREE.y + Math.sin(a) * 112 - 44);
+  }
+  // tree-decorating booth (left)
+  P(m, 'decoStall', 76, 232);
+  m.interacts.push({ x: 130, y: 330, r: 34, kind: 'tree', label: '트리 장식 고르기' });
+  m.labels.push({ x: 130, y: 214, text: '🎄 트리 꾸미기 공간' });
+  // right side: mailbox, snowman, bench
+  P(m, 'snowman', 640, 250); P(m, 'mailbox', 600, 290); P(m, 'gifts', 660, 300);
+  P(m, 'bench', 112, 400); P(m, 'bench', 620, 400);
+  // ice rink gate (bottom)
+  P(m, 'rinkGate', 352, 530);
+  m.interacts.push({ x: 384, y: 552, r: 34, kind: 'rink', label: '아이스링크 둘러보기' });
+  m.labels.push({ x: 384, y: 500, text: '⛸ 아이스링크 · 준비 중' });
+  for (let x = 16; x < 752; x += 16) if (x < 344 || x > 416) P(m, 'fence', x, 580);
+  // lamps along the top road
+  for (const x of [20, 236, 514, 740]) P(m, 'lamp', x, 164);
+  for (const [x, y] of [[200, 176], [536, 176], [30, 190], [700, 190]] as [number, number][]) P(m, 'bush', x, y);
+  // trees around the edges
   const trees: [number, number][] = [
-    [0, 120], [8, 200], [0, 280], [10, 360], [0, 440], [30, 470],
-    [70, 300], [90, 380], [60, 420], [130, 440], [170, 380], [200, 450], [230, 400],
-    [410, 400], [440, 450], [470, 380], [510, 440], [560, 400], [600, 450], [640, 400], [670, 300], [670, 460],
-    [610, 300], [200, 10], [410, 0], [620, 0], [660, 60],
+    [200, 4], [270, 40], [470, 4], [524, 40], [736, 0],
+    [0, 220], [0, 300], [10, 380], [0, 460], [736, 220], [736, 300], [726, 380], [736, 460],
+    [40, 500], [110, 520], [190, 500], [260, 520], [480, 520], [556, 500], [630, 520], [700, 500],
   ];
   for (const [x, y] of trees) P(m, 'pine', x, y);
-  for (const [x, y] of [[40, 160], [210, 140], [420, 160], [610, 130], [120, 330], [520, 300], [250, 470], [400, 470]] as [number, number][])
-    P(m, 'pineSmall', x, y);
-  for (const [x, y] of [[150, 196], [440, 196], [20, 250], [600, 250]] as [number, number][]) P(m, 'bush', x, y);
-  for (let x = 450; x < 640; x += 16) if (x < 500 || x > 520) P(m, 'fence', x, 494);
+  for (const [x, y] of [[210, 450], [536, 450], [60, 300], [690, 330]] as [number, number][]) P(m, 'pineSmall', x, y);
   return m;
 }
 
-// ---------------- Cafe ----------------
+// ---------------- Cafe (cozy, 5 tables × 4 seats) ----------------
+export const CAFE_TABLES: { id: number; tx: number; ty: number }[] = [
+  { id: 1, tx: 136, ty: 128 },
+  { id: 2, tx: 236, ty: 128 },
+  { id: 3, tx: 136, ty: 212 },
+  { id: 4, tx: 236, ty: 212 },
+  { id: 5, tx: 318, ty: 170 },
+];
 function cafe(): MapDef {
-  const m = blank('cafe', '카페', 20, 14, 'cafe');
-  room(m, 'brick', 'walltop', 'cafe', 9);
-  m.music = 'cafe'; m.darkness = 0.12; m.tint = '#1a0e08';
-  m.spawn = { x: 160, y: 196 };
-  for (let x = 16; x < 304; x += 32) P(m, 'garland', x, 36);
-  P(m, 'menuBoard', 16, 12);
-  P(m, 'window', 196, 10); P(m, 'window', 250, 10);
-  P(m, 'cakeCase', 40, 40);
-  P(m, 'counter', 96, 42);
-  P(m, 'espresso', 182, 46);
-  P(m, 'plant', 18, 44); P(m, 'plant', 284, 44);
-  P(m, 'bookshelf', 220, 38);
-  // tables + chairs (like the reference)
-  const tables: [number, number][] = [[48, 112], [140, 150], [232, 108]];
-  for (const [tx, ty] of tables) {
-    P(m, 'table', tx, ty);
-    P(m, 'chairY', tx - 18, ty + 6);
-    P(m, 'chairG', tx + 28, ty + 6);
-    m.interacts.push(seat(tx - 10, ty + 22, 'right'), seat(tx + 36, ty + 22, 'left'));
+  const m = blank('cafe', '크리스마스 카페', 24, 19, 'cafe2');
+  room(m, 'woodwall', 'cafetop', 'cafe2', 11, 3);
+  m.music = 'cafe'; m.darkness = 0.08; m.tint = '#3a1c08';
+  m.spawn = { x: 192, y: 272 };
+  // walls
+  for (let x = 16; x < 368; x += 32) P(m, 'garland', x, 54);
+  P(m, 'bookshelf', 22, 24);
+  P(m, 'curtainWindow', 62, 10);
+  P(m, 'shelfJars', 132, 12);
+  P(m, 'cafeBoard', 192, 10);
+  P(m, 'pendant', 176, 16); P(m, 'pendant', 274, 16);
+  P(m, 'shelfJars', 316, 12);
+  // counter
+  P(m, 'cakeCase', 150, 54);
+  P(m, 'counter', 204, 58);
+  P(m, 'espresso', 288, 62);
+  P(m, 'aSign', 330, 86);
+  m.interacts.push({ x: 244, y: 100, r: 24, kind: 'coffee', label: '커피 주문' });
+  // cozy corner: tree, fireplace, armchairs
+  P(m, 'xmasTreeM', 16, 66);
+  P(m, 'gifts', 52, 126);
+  P(m, 'fireplace', 12, 150);
+  P(m, 'fancyRug', 18, 206);
+  P(m, 'plaidChair', 18, 206);
+  P(m, 'creamChair', 66, 224);
+  P(m, 'coffeeTable', 34, 254);
+  P(m, 'lampStand', 96, 176);
+  m.interacts.push({ x: 36, y: 186, r: 22, kind: 'fire', label: '불 쬐기' });
+  m.interacts.push(seat(31, 226), seat(79, 244));
+  // tables: rug, table, 4 chairs
+  P(m, 'runner', 190, 150);
+  for (const t of CAFE_TABLES) {
+    const cx = t.tx + 15;
+    P(m, 'tableRug', cx - 40, t.ty - 8);
+    P(m, 'chairFR', cx - 8, t.ty - 12);
+    P(m, 'chairRG', t.tx + 28, t.ty + 2);
+    P(m, 'chairLG', t.tx - 14, t.ty + 2);
+    P(m, 'tableC', t.tx, t.ty);
+    P(m, 'chairBR', cx - 8, t.ty + 18);
+    m.interacts.push({
+      x: cx, y: t.ty + 16, r: 34, kind: 'table', label: `테이블 ${t.id}에 앉기`, table: t.id,
+      seats: [
+        { x: cx, y: t.ty + 4, dir: 'down' },
+        { x: t.tx + 36, y: t.ty + 18, dir: 'left' },
+        { x: cx, y: t.ty + 30, dir: 'up' },
+        { x: t.tx - 6, y: t.ty + 18, dir: 'right' },
+      ],
+    });
   }
-  P(m, 'xmasTree', 270, 150);
-  P(m, 'gifts', 252, 186);
-  P(m, 'lampStand', 20, 170);
-  P(m, 'armchair', 84, 168);
-  m.interacts.push(seat(95, 184));
-  m.portals.push({ x: 144, y: 214, w: 32, h: 10, to: 'town', tx: 320, ty: 142, dir: 'down' });
-  m.interacts.push({ x: 136, y: 84, r: 26, kind: 'coffee', label: '커피 주문' });
-  m.interacts.push({ x: 31, y: 44, r: 22, kind: 'sign', label: '메뉴 보기', text: '오늘의 메뉴 · 바닐라 라떼 · 진저브레드 쿠키 · 핫초코 · 딸기 케이크' });
-  m.labels.push({ x: 160, y: 8, text: '☕ 카페 (집중·휴식)' });
+  // door side
+  P(m, 'poinsettia', 346, 250); P(m, 'poinsettia', 20, 276);
+  P(m, 'planter', 100, 268); P(m, 'planter', 240, 268);
+  P(m, 'lantern', 156, 272); P(m, 'lantern', 216, 272);
+  P(m, 'cafeDoor', 166, 258);
+  m.portals.push({ x: 176, y: 290, w: 32, h: 10, to: 'town', tx: 648, ty: 142, dir: 'down' });
+  m.labels.push({ x: 192, y: 4, text: '☕ 크리스마스 카페 · 테이블에서 E로 앉아 대화해요' });
   return m;
 }
 
 // ---------------- DJ lounge ----------------
 function dj(): MapDef {
-  const m = blank('dj', 'DJ 라운지', 20, 14, 'dj');
+  const m = blank('dj', '음악 감상 공간', 20, 14, 'dj');
   room(m, 'djwall', 'djtop', 'dj', 9);
-  m.music = 'dj'; m.darkness = 0.5; m.tint = '#08051a';
+  m.music = 'dj'; m.darkness = 0.32; m.tint = '#2a1650';
   m.spawn = { x: 160, y: 196 };
   m.dance = { x: 7, y: 6, w: 6, h: 4 };
   paint(m, 7, 6, 6, 4, 'dance');
@@ -189,47 +238,13 @@ function dj(): MapDef {
   P(m, 'beanbag', 30, 150); P(m, 'beanbag', 60, 170); P(m, 'beanbag', 250, 160); P(m, 'beanbag', 276, 140);
   P(m, 'plant', 18, 44); P(m, 'plant', 284, 44);
   m.interacts.push(seat(41, 160), seat(71, 180), seat(261, 170), seat(287, 150));
-  m.portals.push({ x: 144, y: 214, w: 32, h: 10, to: 'town', tx: 528, ty: 142, dir: 'down' });
+  m.portals.push({ x: 144, y: 214, w: 32, h: 10, to: 'town', tx: 112, ty: 142, dir: 'down' });
   m.interacts.push({ x: 160, y: 84, r: 30, kind: 'dj', label: '채널 고르기' });
-  m.labels.push({ x: 160, y: 4, text: '🎧 DJ 라운지 · 채널을 골라 음악을 들어요' });
+  m.labels.push({ x: 160, y: 4, text: '🎧 음악 감상 공간 · 채널을 골라 음악을 들어요' });
   return m;
 }
 
-// ---------------- Plaza ----------------
-function plaza(): MapDef {
-  const m = blank('plaza', '크리스마스 광장', 36, 28, 'snow');
-  m.outdoor = true; m.darkness = 0.72; m.music = 'outdoor';
-  paint(m, 17, 0, 2, 9, 'path');
-  // round plaza
-  const cx = 18, cy = 16;
-  for (let y = 0; y < m.h; y++)
-    for (let x = 0; x < m.w; x++) {
-      const d = Math.hypot(x + 0.5 - cx, (y + 0.5 - cy) * 1.15);
-      if (d < 8.5) m.tiles[y][x] = 'plaza';
-    }
-  P(m, 'bigTree', 232, 116, 'bigTree');
-  P(m, 'gifts', 200, 250); P(m, 'gifts', 350, 252); P(m, 'gifts', 270, 274);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    P(m, 'lamp', 288 + Math.cos(a) * 150 - 7, 256 + Math.sin(a) * 120 - 44);
-  }
-  P(m, 'bench', 150, 200); P(m, 'bench', 394, 200); P(m, 'bench', 150, 330); P(m, 'bench', 394, 330);
-  P(m, 'snowman', 90, 120); P(m, 'snowman', 470, 130); P(m, 'snowman', 470, 380);
-  const trees: [number, number][] = [
-    [0, 0], [40, 20], [90, 0], [150, 30], [210, 0], [330, 0], [390, 30], [450, 0], [510, 20], [544, 80],
-    [0, 100], [20, 180], [0, 260], [30, 340], [0, 400], [70, 410], [140, 400], [210, 410], [330, 410], [400, 400],
-    [470, 410], [540, 380], [544, 250], [530, 170],
-  ];
-  for (const [x, y] of trees) P(m, 'pine', x, y);
-  for (const [x, y] of [[100, 60], [460, 60], [80, 280], [480, 280]] as [number, number][]) P(m, 'pineSmall', x, y);
-  m.portals.push({ x: 268, y: 0, w: 40, h: 10, to: 'town', tx: 336, ty: 484, dir: 'up' });
-  m.interacts.push({ x: 288, y: 290, r: 56, kind: 'tree', label: '트리 꾸미기 · 메시지 남기기' });
-  m.labels.push({ x: 288, y: 96, text: '🎄 모두의 소원 트리' });
-  m.labels.push({ x: 288, y: 14, text: '↑ 마을' });
-  return m;
-}
-
-export const MAPS: Record<MapId, MapDef> = { lodge: lodge(), town: town(), cafe: cafe(), dj: dj(), plaza: plaza() };
+export const MAPS: Record<MapId, MapDef> = { lodge: lodge(), town: town(), cafe: cafe(), dj: dj() };
 export const tileSolid = (m: MapDef, tx: number, ty: number) =>
   tx < 0 || ty < 0 || tx >= m.w || ty >= m.h ? true : m.solid[ty][tx];
 export const mapPx = (m: MapDef) => ({ w: m.w * T, h: m.h * T });

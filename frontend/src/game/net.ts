@@ -1,9 +1,12 @@
 import { io, type Socket } from 'socket.io-client';
-import type { ChatMsg, Emote, MapId, Ornament, PlayerState, Welcome } from '../../shared/types';
+import type { ChatMsg, Emote, MapId, Ornament, PlayerState, SeatInfo, TableChatMsg, TablesState, TableTopic, Welcome } from '../../shared/types';
 
 export interface NetHandlers {
   welcome(w: Welcome): void;
-  mapState(s: { players: PlayerState[]; chat: ChatMsg[] }): void;
+  mapState(s: { players: PlayerState[]; chat: ChatMsg[]; tables: TablesState }): void;
+  tableState(d: { table: number; seats: SeatInfo[] }): void;
+  tableChat(m: TableChatMsg): void;
+  tableTopic(t: TableTopic): void;
   join(p: PlayerState): void;
   leave(id: string): void;
   move(d: Partial<PlayerState> & { id: string }): void;
@@ -40,6 +43,9 @@ export class Net {
     s.on('chat', h.chat);
     s.on('tree:added', h.treeAdded);
     s.on('online', h.online);
+    s.on('table:state', h.tableState);
+    s.on('table:chat', h.tableChat);
+    s.on('table:topic', h.tableTopic);
   }
   /** NTP-ish refinement of the server clock offset. */
   private syncTime() {
@@ -74,6 +80,29 @@ export class Net {
         res(err ? { ok: false, error: '응답이 없어요. 다시 시도해 주세요' } : r),
       );
     });
+  }
+  sitTable(table: number, seat: number): Promise<{ ok: boolean; seat?: number; error?: string }> {
+    return new Promise((res) => {
+      this.socket.timeout(5000).emit('table:sit', { table, seat }, (err: unknown, r: { ok: boolean; seat?: number; error?: string }) =>
+        res(err ? { ok: false, error: '응답이 없어요. 다시 시도해 주세요' } : r),
+      );
+    });
+  }
+  leaveTable() {
+    this.socket.emit('table:leave');
+  }
+  nextTopic(): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((res) => {
+      this.socket.timeout(5000).emit('table:nextTopic', (err: unknown, r: { ok: boolean; error?: string }) =>
+        res(err ? { ok: false, error: '응답이 없어요' } : r),
+      );
+    });
+  }
+  vote(choice: 0 | 1) {
+    this.socket.emit('table:vote', choice);
+  }
+  tableChat(text: string) {
+    this.socket.emit('table:chat', text);
   }
   close() {
     this.socket.close();

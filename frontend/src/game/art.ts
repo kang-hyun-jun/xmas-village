@@ -1,5 +1,5 @@
 // Tiles and props, all drawn in code following DESIGN_GUIDE.md.
-import { Pix, rng, OUTLINE } from './pix';
+import { Pix, rng, OUTLINE, flipX } from './pix';
 
 export const T = 16;
 
@@ -43,6 +43,18 @@ const tileFns: Record<string, TileFn> = {
   dance: (p) => { p.rect(0, 0, 16, 16, '#26214a'); p.rect(1, 1, 14, 14, '#2f2960'); },
   doormat: (p) => { p.rect(0, 0, 16, 16, C.wood); p.rect(1, 3, 14, 10, '#7a2b2b'); p.rect(2, 4, 12, 8, '#9e3a34'); },
   ice: (p, r) => { p.rect(0, 0, 16, 16, '#bfe4f5'); p.speckle(r, 0.05, '#e6f7ff'); },
+  // cozy cafe: warm planks + vertical wood-panel walls
+  cafe2: (p, r) => plank(p, r, '#a8683a', '#7e4a26', '#bf7d48'),
+  woodwall: (p, r) => {
+    p.rect(0, 0, 16, 16, '#6e4128');
+    for (const x of [0, 5, 10, 15]) p.vline(x, 0, 16, '#4e2c1a');
+    for (const x of [1, 6, 11]) p.vline(x, 0, 16, '#84522f');
+    p.hline(0, 13, 16, '#4e2c1a'); p.hline(0, 14, 16, '#8e5a34'); p.hline(0, 15, 16, '#5a341f');
+    p.speckle(r, 0.03, '#5a341f', '#6e4128');
+  },
+  cafetop: (p) => { p.rect(0, 0, 16, 16, '#3a2216'); p.hline(0, 15, 16, '#2a170e'); },
+  // town tree platform
+  brickfloor: (p, r) => brick(p, r, '#9a5a3a', '#6e3a26', '#b06a48'),
 };
 
 function plank(p: Pix, r: () => number, base: string, dark: string, light: string) {
@@ -616,4 +628,253 @@ makers.mailbox = () => {
   p.rect(2, 2, 10, 8, C.red); p.hline(2, 2, 10, C.redL); p.rect(2, 1, 10, 1, C.snow); p.rect(6, 10, 2, 13, C.iron);
   p.rect(4, 5, 6, 1, C.redD);
   return { w: 14, h: 24, frames: [one(p)], solid: [3, 18, 8, 6] };
+};
+
+// ================= cozy cafe set (reference: Christmas Cafe) =================
+const PLAID_R = ['#b8323a', '#9e1f2b', '#d8545a', '#e8d6b0'];
+function plaid(p: Pix, x: number, y: number, w: number, h: number, cols: string[]) {
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const a = (i % 6) < 2, b = (j % 6) < 2;
+      p.set(x + i, y + j, a && b ? cols[3] : a || b ? cols[2] : (i + j) % 7 === 0 ? cols[1] : cols[0]);
+    }
+}
+
+makers.curtainWindow = () => {
+  const p = new Pix(56, 40);
+  p.rect(6, 2, 44, 28, C.woodDD); p.rect(8, 4, 40, 24, C.glass);
+  const r = rng(21);
+  for (let i = 0; i < 26; i++) p.set(8 + r() * 40, 4 + r() * 20, C.snowS);
+  p.tri(18, 12, 26, 12, C.greenD); p.tri(36, 9, 26, 14, C.greenD); p.rect(8, 24, 40, 4, C.snow);
+  p.vline(27, 4, 24, C.woodDD); p.vline(28, 4, 24, C.woodDD);
+  // curtains
+  for (const [x0, dir] of [[0, 1], [44, -1]] as [number, number][]) {
+    for (let x = 0; x < 12; x++) {
+      const len = 30 - Math.abs(dir > 0 ? x - 11 : x) * 0.6;
+      p.vline(x0 + x, 0, len, x % 3 === 0 ? C.redD : C.red);
+    }
+  }
+  p.rect(0, 0, 56, 3, C.woodDD); p.hline(0, 0, 56, C.woodD);
+  // garland with lights on top
+  for (let x = 2; x < 54; x++) { const y = 3 + Math.round(Math.sin((x / 52) * Math.PI) * 3); p.set(x, y, C.green); if (x % 5 === 0) p.set(x, y + 1, C.glow); }
+  // sill
+  p.rect(4, 30, 48, 4, C.woodL); p.hline(4, 30, 48, '#dba061'); p.rect(4, 34, 48, 2, C.woodD);
+  // poinsettia + lantern on sill
+  p.rect(10, 26, 6, 4, '#c46a3a'); for (const [dx, dy] of [[-1, -1], [1, -2], [3, -1], [1, 0]]) p.set(13 + dx, 25 + dy, C.red);
+  p.rect(40, 22, 7, 8, C.iron); p.rect(41, 24, 5, 5, C.glow);
+  p.outline();
+  return { w: 56, h: 40, frames: [p.canvas()], layer: 'floor', lights: [{ x: 43, y: 26, r: 34, color: '#ffcf70', flicker: true }] };
+};
+
+makers.pendant = () => {
+  const p = new Pix(14, 24);
+  p.vline(6, 0, 12, C.iron);
+  p.tri(7, 11, 17, 14, '#3a2a20'); p.hline(1, 17, 12, '#5a3a2a');
+  p.rect(4, 18, 6, 3, C.glow); p.rect(5, 18, 2, 1, '#fff6c8');
+  return { w: 14, h: 24, frames: [p.canvas()], layer: 'floor', lights: [{ x: 7, y: 22, r: 46, color: '#ffcf70' }] };
+};
+
+makers.cafeBoard = () => {
+  const p = new Pix(76, 34);
+  p.rect(0, 0, 76, 34, C.woodDD); p.rect(3, 3, 70, 28, '#24302a');
+  // cup icon
+  p.rect(9, 14, 10, 8, '#e8eef7'); p.rect(10, 15, 8, 6, '#24302a'); p.rect(19, 16, 2, 3, '#e8eef7'); p.hline(8, 23, 13, '#e8eef7');
+  p.set(12, 11, '#e8eef7'); p.set(13, 10, '#e8eef7'); p.set(15, 11, '#e8eef7'); p.set(16, 10, '#e8eef7');
+  // "text" strokes + dotted menu
+  for (let i = 0; i < 5; i++) p.hline(26 + i * 6, 14, 4, C.glow);
+  for (let i = 0; i < 4; i++) for (let x = 54; x < 68; x += 2) p.set(x, 9 + i * 5, '#e8eef7');
+  p.hline(26, 20, 22, '#9bd19b');
+  for (const x of [1, 72]) { p.rect(x, 0, 3, 6, C.green); p.set(x + 1, 2, C.red); }
+  p.outline();
+  return { w: 76, h: 34, frames: [p.canvas()], layer: 'floor' };
+};
+
+makers.shelfJars = () => {
+  const p = new Pix(44, 40);
+  p.rect(0, 0, 44, 40, '#5a341f'); p.rect(2, 2, 40, 36, '#3e2414');
+  const r = rng(5);
+  for (const sy of [2, 14, 26]) {
+    for (let x = 4; x < 40; x += 7) {
+      if (r() < 0.35) { p.rect(x, sy + 3, 6, 7, [C.red, C.green, C.gold][Math.floor(r() * 3)]); p.vline(x + 3, sy + 3, 7, C.gold); }
+      else { p.rect(x, sy + 4, 5, 6, '#e8dcc6'); p.hline(x, sy + 3, 5, C.red); p.rect(x + 1, sy + 6, 3, 2, ['#7a4a2a', '#c84a3a', '#e8b83a'][Math.floor(r() * 3)]); }
+    }
+    p.rect(2, sy + 10, 40, 2, C.woodD);
+  }
+  p.outline();
+  return { w: 44, h: 40, frames: [p.canvas()], layer: 'floor' };
+};
+
+makers.aSign = () => {
+  const p = new Pix(20, 26);
+  p.tri(10, 0, 22, 20, C.woodDD); p.tri(10, 2, 20, 14, '#24302a');
+  p.rect(7, 12, 6, 4, '#e8eef7'); p.rect(8, 13, 4, 2, '#24302a'); p.set(9, 10, '#e8eef7'); p.set(10, 9, '#e8eef7');
+  p.vline(3, 20, 5, C.woodDD); p.vline(16, 20, 5, C.woodDD);
+  p.outline();
+  return { w: 20, h: 26, frames: [p.canvas()], solid: [2, 18, 16, 8] };
+};
+
+makers.poinsettia = () => {
+  const p = new Pix(18, 20);
+  p.rect(5, 13, 8, 6, '#f2ead8'); p.hline(4, 13, 10, '#ffffff'); p.vline(12, 14, 5, '#cfc4ae');
+  p.ball(9, 9, 5, 4, C.greenL, C.green);
+  for (const [x, y] of [[5, 6], [9, 4], [13, 6], [7, 9], [11, 9], [9, 7]]) { p.set(x, y, C.red); p.set(x + 1, y, C.redL); p.set(x, y + 1, C.redD); }
+  p.set(9, 7, C.gold);
+  p.outline();
+  return { w: 18, h: 20, frames: [p.canvas()], solid: [4, 12, 10, 8] };
+};
+
+makers.planter = () => {
+  const p = new Pix(44, 20);
+  p.rect(1, 10, 42, 9, C.woodD); p.hline(1, 10, 42, C.woodL); p.vline(42, 10, 9, C.woodDD);
+  const r = rng(13);
+  for (let x = 2; x < 42; x += 2) { const h = 3 + Math.floor(r() * 4); p.vline(x, 10 - h, h, C.green); if (r() < 0.6) p.set(x, 9 - h, r() < 0.5 ? C.snowS : C.snow); }
+  for (let x = 3; x < 42; x += 5) p.set(x, 6 + (x % 3), C.glow);
+  p.hline(1, 18, 42, C.woodDD);
+  p.outline();
+  return { w: 44, h: 20, frames: [p.canvas()], solid: [1, 10, 42, 10], lights: [{ x: 22, y: 6, r: 30, color: '#ffd27a' }] };
+};
+
+makers.lantern = () => {
+  const p = new Pix(12, 18);
+  p.rect(5, 0, 2, 2, C.iron); p.rect(2, 2, 8, 2, C.iron);
+  p.rect(2, 4, 8, 10, C.iron); p.rect(3, 5, 6, 8, C.glow); p.rect(4, 6, 2, 2, '#fff6c8');
+  p.rect(1, 14, 10, 3, C.iron);
+  p.outline();
+  return { w: 12, h: 18, frames: [p.canvas()], solid: [1, 12, 10, 6], lights: [{ x: 6, y: 9, r: 38, color: '#ffcf70', flicker: true }] };
+};
+
+makers.tableRug = () => {
+  const p = new Pix(80, 46);
+  p.ellipse(40, 23, 39, 22, '#cdbb98'); p.ellipse(40, 23, 36, 19.5, '#efe3c8'); p.ellipse(40, 23, 31, 15.5, '#d9c7a2'); p.ellipse(40, 23, 29.5, 14, '#efe3c8');
+  for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; p.set(40 + Math.cos(a) * 33.5, 23 + Math.sin(a) * 17.5, i % 2 ? '#b8323a' : '#7a9a5a'); }
+  return { w: 80, h: 46, frames: [p.canvas()], layer: 'floor' };
+};
+makers.runner = () => {
+  const p = new Pix(28, 64);
+  p.rect(0, 0, 28, 64, '#9e2a2e'); p.rect(2, 2, 24, 60, '#b8383a'); p.rect(4, 4, 20, 56, '#a83034');
+  for (const y of [14, 32, 50]) { p.vline(14, y - 4, 9, '#f0d8c0'); p.hline(10, y, 9, '#f0d8c0'); p.set(11, y - 3, '#f0d8c0'); p.set(17, y - 3, '#f0d8c0'); p.set(11, y + 3, '#f0d8c0'); p.set(17, y + 3, '#f0d8c0'); }
+  return { w: 28, h: 64, frames: [p.canvas()], layer: 'floor' };
+};
+
+/** Round cafe table with a candle lantern and a small poinsettia. */
+makers.tableC = () => {
+  const p = new Pix(30, 28);
+  p.ellipse(15, 9, 14, 7, C.woodD); p.ellipse(15, 8, 13, 5.6, C.woodL); p.ellipse(13, 7, 8, 3, '#d49656');
+  p.rect(13, 14, 4, 10, C.woodDD); p.rect(8, 24, 14, 3, C.woodDD);
+  p.rect(11, 2, 6, 7, C.iron); p.rect(12, 3, 4, 5, C.glow); p.set(13, 4, '#fff6c8'); p.rect(13, 0, 2, 2, C.iron);
+  p.set(20, 5, C.red); p.set(21, 4, C.red); p.set(22, 5, C.red); p.set(21, 6, C.greenL); p.rect(20, 7, 3, 2, '#f2ead8');
+  p.outline();
+  return { w: 30, h: 28, frames: [p.canvas()], solid: [2, 6, 26, 12], lights: [{ x: 14, y: 5, r: 30, color: '#ffcf70', flicker: true }] };
+};
+
+function chairFront(seat: string, dark: string) {
+  const p = new Pix(16, 20);
+  p.rect(3, 0, 10, 9, seat); p.hline(3, 0, 10, dark); p.vline(12, 1, 8, dark); p.rect(5, 2, 6, 5, dark);
+  p.rect(1, 9, 14, 5, seat); p.hline(1, 13, 14, dark);
+  p.rect(2, 14, 2, 5, C.woodDD); p.rect(12, 14, 2, 5, C.woodDD);
+  return p.outline().canvas();
+}
+function chairBack(seat: string, dark: string) {
+  const p = new Pix(16, 20);
+  p.rect(1, 4, 14, 4, seat); p.hline(1, 4, 14, '#ffffff33');
+  p.rect(2, 7, 12, 9, dark); p.rect(3, 8, 10, 7, seat); p.hline(3, 8, 10, '#ffffff33');
+  p.rect(2, 16, 2, 3, C.woodDD); p.rect(12, 16, 2, 3, C.woodDD);
+  return p.outline().canvas();
+}
+function chairSide(seat: string, dark: string) {
+  // person faces right; backrest on the left
+  const p = new Pix(16, 20);
+  p.rect(1, 0, 4, 14, seat); p.vline(1, 0, 14, dark);
+  p.rect(1, 9, 14, 5, seat); p.hline(1, 13, 14, dark);
+  p.rect(2, 14, 2, 5, C.woodDD); p.rect(12, 14, 2, 5, C.woodDD);
+  return p.outline().canvas();
+}
+for (const [k, seat, dark] of [['R', '#b8323a', '#7e1f28'], ['G', '#5f8f4a', '#3f6a30']] as const) {
+  makers['chairF' + k] = () => ({ w: 16, h: 20, frames: [chairFront(seat, dark)] });
+  makers['chairB' + k] = () => ({ w: 16, h: 20, frames: [chairBack(seat, dark)] });
+  makers['chairL' + k] = () => ({ w: 16, h: 20, frames: [chairSide(seat, dark)] });
+  makers['chairR' + k] = () => ({ w: 16, h: 20, frames: [flipX(chairSide(seat, dark))] });
+}
+
+makers.plaidChair = () => {
+  const p = new Pix(26, 26);
+  plaid(p, 3, 1, 20, 13, PLAID_R);
+  plaid(p, 1, 8, 5, 16, PLAID_R); plaid(p, 20, 8, 5, 16, PLAID_R);
+  plaid(p, 6, 13, 14, 8, PLAID_R); p.hline(6, 13, 14, '#e8d6b0');
+  p.rect(2, 24, 2, 2, C.woodDD); p.rect(22, 24, 2, 2, C.woodDD);
+  p.outline();
+  return { w: 26, h: 26, frames: [p.canvas()], solid: [1, 10, 24, 16] };
+};
+makers.creamChair = () => {
+  const p = new Pix(26, 26);
+  p.rect(3, 1, 20, 13, '#ece0c8'); p.hline(3, 1, 20, '#fff6e0');
+  p.rect(1, 8, 5, 16, '#d6c6a6'); p.rect(20, 8, 5, 16, '#d6c6a6');
+  p.rect(6, 13, 14, 8, '#ece0c8'); p.rect(6, 21, 14, 3, '#c8b898');
+  plaid(p, 13, 3, 8, 14, PLAID_R); // throw blanket
+  p.outline();
+  return { w: 26, h: 26, frames: [p.canvas()], solid: [1, 10, 24, 16] };
+};
+makers.coffeeTable = () => {
+  const p = new Pix(30, 18);
+  p.rect(1, 3, 28, 6, C.woodL); p.hline(1, 3, 28, '#dba061'); p.rect(1, 9, 28, 2, C.woodD);
+  p.rect(2, 11, 2, 6, C.woodDD); p.rect(26, 11, 2, 6, C.woodDD);
+  p.rect(5, 0, 5, 4, C.iron); p.rect(6, 1, 3, 2, C.glow);
+  p.rect(16, 0, 8, 4, C.red); p.vline(20, 0, 4, C.gold);
+  p.outline();
+  return { w: 30, h: 18, frames: [p.canvas()], solid: [1, 4, 28, 12], lights: [{ x: 7, y: 2, r: 26, color: '#ffcf70', flicker: true }] };
+};
+makers.fancyRug = () => {
+  const p = new Pix(64, 44);
+  p.rect(0, 0, 64, 44, '#8e2a2e'); p.rect(3, 3, 58, 38, '#a83a3a'); p.rect(6, 6, 52, 32, '#8e2a2e'); p.rect(8, 8, 48, 28, '#a83a3a');
+  for (let x = 10; x < 54; x += 4) { p.set(x, 4, '#e8c9a0'); p.set(x, 39, '#e8c9a0'); }
+  return { w: 64, h: 44, frames: [p.canvas()], layer: 'floor' };
+};
+makers.xmasTreeM = () => ({
+  w: 48, h: 72, frames: [0, 1, 2, 3, 4].map((f) => decoTree(48, 72, 2, f)), fps: 3,
+  solid: [10, 54, 28, 16], lights: [{ x: 24, y: 36, r: 56, color: '#ffcf70' }],
+});
+makers.cafeDoor = () => {
+  const p = new Pix(52, 44);
+  p.rect(6, 8, 40, 36, '#5a341f');
+  for (const x of [8, 27]) { p.rect(x, 12, 17, 32, '#7a4a2a'); p.rect(x + 2, 14, 13, 12, '#ffcf70'); p.vline(x + 8, 14, 12, '#7a4a2a'); p.hline(x + 2, 20, 13, '#7a4a2a'); }
+  p.set(24, 32, C.gold); p.set(28, 32, C.gold);
+  // arch garland + bow + snow
+  for (let x = 0; x < 52; x++) { const y = 6 + Math.round(Math.abs(x - 26) * 0.12); p.vline(x, y, 4, C.green); if (x % 4 === 1) p.set(x, y + 2, C.glow); p.set(x, y - 1, C.snowS); }
+  p.ellipse(21, 8, 4, 3, C.red); p.ellipse(31, 8, 4, 3, C.red); p.rect(24, 6, 4, 5, C.redD); p.set(23, 12, C.red); p.set(29, 12, C.red);
+  p.outline();
+  return { w: 52, h: 44, frames: [p.canvas()], layer: 'floor', lights: [{ x: 26, y: 26, r: 40, color: '#ffcf70' }] };
+};
+
+// ================= town: tree-decorating booth =================
+makers.decoStall = () => {
+  const frames: HTMLCanvasElement[] = [];
+  for (let f = 0; f < 2; f++) {
+    const p = new Pix(108, 88);
+    // back wall + shelves
+    p.rect(6, 26, 96, 50, '#5a341f'); p.rect(9, 30, 90, 42, '#3e2414');
+    const r = rng(31);
+    for (const sy of [32, 46]) {
+      for (let x = 12; x < 96; x += 8) {
+        const k = Math.floor(r() * 4);
+        if (k === 0) { p.vline(x + 3, sy + 2, 7, C.gold); p.hline(x, sy + 5, 7, C.gold); p.rect(x + 2, sy + 4, 3, 3, C.gold); }
+        else if (k === 1) p.ball(x + 3.5, sy + 6, 3, 3, C.red, C.redD, '#ffb3b3');
+        else if (k === 2) p.ball(x + 3.5, sy + 6, 3, 3, C.gold, C.goldD, '#fff1a8');
+        else { p.rect(x + 1, sy + 4, 6, 6, C.green); p.vline(x + 4, sy + 4, 6, C.red); }
+      }
+      p.rect(9, sy + 11, 90, 2, C.woodD);
+    }
+    // counter
+    p.rect(2, 62, 104, 14, C.woodL); p.hline(2, 62, 104, '#dba061'); p.rect(2, 76, 104, 10, C.woodD);
+    p.rect(14, 56, 10, 7, C.red); p.vline(19, 56, 7, C.gold); p.ball(80, 58, 4, 4, '#cfe8f2', '#8fb8cf', '#ffffff');
+    // posts
+    p.rect(4, 18, 4, 60, C.woodDD); p.rect(100, 18, 4, 60, C.woodDD);
+    // snowy roof
+    for (let y = 0; y < 20; y++) p.hline(Math.round(y * 0.6), y + 4, 108 - Math.round(y * 1.2), y % 4 === 3 ? '#4a2c1c' : '#6b3f22');
+    for (let x = 0; x < 108; x++) { p.set(x, 4, C.snowS); p.set(x, 5, C.snow); p.set(x, 6, C.snow); if (x % 6 < 3) p.set(x, 7, C.snow); }
+    // fairy lights along roof edge
+    for (let x = 2; x < 106; x += 4) p.set(x, 24 + ((x / 4) % 2), ['#ff5a5a', '#ffd866', '#5fd1ff', '#9bff8a'][(x / 4 + f) % 4]);
+    p.outline();
+    frames.push(p.canvas());
+  }
+  return { w: 108, h: 88, frames, fps: 2, solid: [2, 30, 104, 56], lights: [{ x: 54, y: 50, r: 70, color: '#ffcf70' }] };
 };
