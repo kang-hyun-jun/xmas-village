@@ -312,7 +312,7 @@ export function loadEmoteArt(): Promise<void> {
       const img = new Image();
       img.onload = () => { emoteImages[key as Emote] = img; resolve(); };
       img.onerror = () => reject(new Error(`emote art failed to load: ${file}`));
-      img.src = `${import.meta.env.BASE_URL}sprites/emotes/${file}.png`;
+      img.src = `${import.meta.env.BASE_URL}sprites/emotes/${file}.svg`;
     }))).then(() => {});
   }
   return emoteLoading;

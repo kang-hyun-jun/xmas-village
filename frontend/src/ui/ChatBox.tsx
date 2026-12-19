@@ -85,7 +85,7 @@ export function ChatBox({ messages, place, onSend, onFocusChange, onEmote, enter
       <div className="emotes">
         {EMOTES.map((e, i) => (
           <button key={e} className="emote-btn" title={`${i + 1}`} onClick={() => onEmote(e)}>
-            <img src={`${import.meta.env.BASE_URL}sprites/emotes/${EMOTE_ASSET[e]}.png`} alt="" />
+            <img src={`${import.meta.env.BASE_URL}sprites/emotes/${EMOTE_ASSET[e]}.svg`} alt="" />
             <span>{i + 1}</span>
           </button>
         ))}
